@@ -56,12 +56,13 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 ## Décisions prises
 
 - **Hébergement** : GitHub Pages, sur le sous-domaine `flairplay.dweb.ca` (enregistrement CNAME chez l'hébergeur de `dweb.ca`, vers `<compte>.github.io`). Le dépôt doit être public pour Pages gratuit.
-- **Déploiement** : chaque `git push` sur `main` met le site en ligne. GitHub Actions seulement pour une vérification de syntaxe, en option.
+- **Déploiement** : chaque fusion dans `main` (par pull request) met le site en ligne, une fois GitHub Pages configuré (pas encore fait). GitHub Actions seulement pour une vérification de syntaxe, en option.
 - **Environnements Supabase** : un projet de développement et un projet de production. On teste sur le développement avant de pousser en production.
 - **Connexion** : courriel et mot de passe seulement pour la bêta, session persistante. Pas d'Instagram ni de Facebook. Google possible plus tard.
 - **Style de ligue** : « Pick-up » seulement pour l'instant. « Plusieurs équipes » est grisé avec la mention « bientôt disponible ».
 - **Page d'accueil non connecté** : connexion en premier, puis présentation bêta sur invitation et contact david.chacon@dweb.ca. La présentation est masquée sur les pages d'invitation.
-- **Migrations SQL** : fichiers numérotés dans `sql/`. Un script déjà exécuté n'est jamais modifié : un changement devient un nouveau fichier (v17, v18, etc.). Plus tard, passage possible au Supabase CLI.
+- **Branches et pull requests** : `main` est la version stable, celle qui ira en ligne. On ne fait jamais de commit directement sur `main`. Chaque travail part de `main` sur une branche nommée selon son but (`feature/…`, `fix/…`, `chore/…`). On crée la branche et on travaille quand David le décide. Une fois le travail testé et approuvé par David, on ouvre une pull request, puis on la fusionne dans `main` (« Squash and merge » de préférence) et on supprime la branche. Ne jamais pousser ni fusionner sans l'accord de David.
+- **Migrations SQL** : fichiers numérotés dans `sql/`, un seul fichier par branche qui touche la base (p. ex. `sql/supabase-schema-v18-<sujet>.sql`). Tant que la branche n'est pas fusionnée, on corrige ce même fichier au lieu d'en créer un nouveau. Une fois fusionné dans `main` et exécuté en production, le fichier est gelé : un changement suivant devient un nouveau fichier, dans une autre branche. Le statut de chaque fichier est tenu dans `sql/README.md`. Plus tard, passage possible au Supabase CLI.
 
 ## Tests prévus
 
