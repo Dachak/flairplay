@@ -1,0 +1,83 @@
+# Flair Play : contexte du projet
+
+Application web pour organisateurs de ligues de hockey amateur (ligues de garage, organisées ou pratiques). Elle sert à créer des fiches joueurs (cote /10 par position, forces, faiblesses), à générer deux équipes de force égale (modifiables à la main), à gérer les présences et la liste d'attente, à noter les matchs en direct (buts, passeurs) et à calculer les statistiques.
+
+Langue de l'interface et des messages : français.
+Propriétaire : David Chacon (david.chacon@dweb.ca).
+
+## Stack
+
+- Une application statique, HTML, CSS et JavaScript vanilles, sans outil de build pour l'instant.
+- Supabase (Auth, base PostgreSQL, RLS, RPC) via `@supabase/supabase-js` v2.45.4, chargé depuis jsDelivr.
+- Hébergement visé : GitHub Pages sur `flairplay.dweb.ca`.
+- Les clés publiques Supabase (`SUPA_URL`, `SUPA_KEY` de type `sb_publishable_…`) sont dans le HTML. C'est voulu : elles sont publiques.
+
+## Règles impératives
+
+1. **Ne jamais mettre la clé secrète Supabase** (`sb_secret_…` ou service role) dans le code, dans le dépôt ou dans un message.
+2. **Les courriels des utilisateurs** servent seulement à les identifier. Ne jamais les envoyer à un service externe sans accord explicite de David.
+3. **Les coordonnées des joueurs** (téléphone, courriel, contact d'urgence) appartiennent au joueur : seul lui les modifie. Elles sont visibles par les admins (capitaine, assistant) des ligues où il est inscrit, et par le super admin. Elles ne sont pas incluses dans les exports.
+4. **La sécurité est dans la base** (RLS et fonctions `security definer`), jamais seulement dans l'interface. Un bouton caché ne protège rien.
+5. **Les changements de schéma sont des fichiers SQL versionnés** dans `sql/`. Ils ne se jouent pas automatiquement : David les exécute à la main dans le SQL Editor de Supabase, dans l'ordre.
+6. Ne jamais supprimer de données de joueurs ou de ligues sans demande explicite.
+7. Après chaque modification du HTML ou du JavaScript, vérifier la syntaxe (extraire le script inline et lancer `node --check`).
+
+## Rôles
+
+- **Super admin** (David) : voit toutes les ligues, choisit les admins et leur quota de ligues.
+- **Admin** = **Capitaine** : gère la ligue, nomme les assistants, peut retirer tout le monde.
+- **Sous-admin** = **Assistant** : gère les présences, les matchs, les équipes et les joueurs. Ne fait ni import ni export, ne voit pas « Modifier la ligue ». Ne peut pas retirer le capitaine ni un autre assistant.
+- **Joueur** : voit Séance, Ma réponse et Confirmation des présences dans Présences ; ne peut pas modifier les équipes ni leur nom.
+
+## Modèle de données (tables principales)
+
+`profiles`, `leagues` (dont `style_ligue`, v16), `league_members`, `league_players`, `players`, `player_contacts`, `join_requests`, `invitations`, `seances` (dont `equipes` jsonb, v15), `presences`, `matches`, `match_events`.
+
+Fonctions d'accès : `is_super_admin()`, `is_league_member(lid)`, `is_league_admin(lid)`, `is_league_staff(lid)`, `is_admin_of_player(pid)`, `is_admin_somewhere()`, `is_request_admin_of_player(pid)`, `shares_league(pid)`, `is_player_owner(pid)`, `can_create_league()`.
+
+## Ordre des fichiers SQL
+
+Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
+
+## État actuel
+
+- Fonctionnalités livrées : connexion, invitations (joueur et organisateur), demandes d'adhésion, séances et présences avec date limite, liste d'attente, équipes partagées, noms d'équipes (réservés au staff), matchs et statistiques, sauvegardes et restauration, rôles et quotas, liste des ligues pour le super admin, liens directs `#ligue=<id>&onglet=<tab>`, lien « Ma fiche » dans l'en-tête, style de ligue (« Pick-up » seulement pour l'instant, « Plusieurs équipes » est réservé pour plus tard).
+- Page d'accueil non connecté : présentation bêta sur invitation, contact, connexion au-dessus.
+- Connexion : courriel et mot de passe seulement pour la bêta. Session persistante. Pas d'Instagram ni de Facebook. Google possible plus tard.
+
+## À faire
+
+- Exécuter `sql/supabase-schema-v17-patch.sql` (pick-up par défaut).
+- Tester la section Équipes partagées (v15) et les noms d'équipes.
+- Configurer les URL de redirection Supabase (`https://flairplay.dweb.ca`) pour la réinitialisation du mot de passe.
+- Avant la publication : réactiver la confirmation par courriel, fermer les inscriptions libres, revoir les RLS.
+- Découper le HTML en `index.html`, `styles.css`, `app.js`, puis (plus tard) en modules par fonctionnalité.
+- Fonctions futures : page publique des équipes (lecture seule, sans connexion), chanson de célébration et annonceur maison, paiements (modèle dans le projet Claude « Flair play », doc `claude/modele-paiements.md`), logos vers Supabase Storage, temps réel, plusieurs équipes par séance.
+
+## Décisions prises
+
+- **Hébergement** : GitHub Pages, sur le sous-domaine `flairplay.dweb.ca` (enregistrement CNAME chez l'hébergeur de `dweb.ca`, vers `<compte>.github.io`). Le dépôt doit être public pour Pages gratuit.
+- **Déploiement** : chaque `git push` sur `main` met le site en ligne. GitHub Actions seulement pour une vérification de syntaxe, en option.
+- **Environnements Supabase** : un projet de développement et un projet de production. On teste sur le développement avant de pousser en production.
+- **Connexion** : courriel et mot de passe seulement pour la bêta, session persistante. Pas d'Instagram ni de Facebook. Google possible plus tard.
+- **Style de ligue** : « Pick-up » seulement pour l'instant. « Plusieurs équipes » est grisé avec la mention « bientôt disponible ».
+- **Page d'accueil non connecté** : connexion en premier, puis présentation bêta sur invitation et contact david.chacon@dweb.ca. La présentation est masquée sur les pages d'invitation.
+- **Migrations SQL** : fichiers numérotés dans `sql/`. Un script déjà exécuté n'est jamais modifié : un changement devient un nouveau fichier (v17, v18, etc.). Plus tard, passage possible au Supabase CLI.
+
+## Tests prévus
+
+- Tests unitaires sur l'algorithme d'équilibrage des équipes (fonction pure, c'est le cœur de l'app).
+- Quelques tests de bout en bout (Playwright) sur : connexion, invitation, présences, création d'équipes.
+
+## Exploitation prévue
+
+- Suivi des erreurs (Sentry, palier gratuit) pour voir les bogues des joueurs.
+- Sauvegardes : vérifier le plan Supabase, garder la fonction d'export comme filet de sécurité.
+- Versions : tags Git et CHANGELOG, pour savoir ce qui était en ligne quand un bogue est apparu.
+- Logos déplacés vers Supabase Storage avec une limite de taille.
+
+## Limites connues
+
+- Les listes ne se mettent pas à jour en temps réel : il faut recharger ou changer d'onglet.
+- L'app n'envoie pas de messages Messenger : le texte de présence est copié à la main.
+- Confirmation par courriel désactivée pour les tests.
