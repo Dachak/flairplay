@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flair Play</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="view-auth" class="hidden">
+<header><span class="puck"></span><h1 class="app-name">Flair Play</h1></header>
+<main>
+  <div class="card" id="auth-card">
+    <h2 class="rm-title" style="margin-top:0">Connexion</h2>
+    <div id="inv-banner" class="muted" style="margin-bottom:12px"></div>
+    <label>Courriel</label>
+    <input id="a-email" type="email" autocomplete="username">
+    <label>Mot de passe (8 caractères minimum)</label>
+    <input id="a-pass" type="password" autocomplete="current-password">
+    <div class="row" style="margin-top:14px">
+      <button class="btn" onclick="signIn()">Se connecter</button>
+      <button class="small hidden" id="btn-signup" onclick="signUp()">Créer mon compte</button>
+    </div>
+    <div id="auth-msg" class="msg"></div>
+    <p style="margin:14px 0 0"><a href="#" onclick="forgotPassword(); return false;">Mot de passe oublié ?</a></p>
+  </div>
+  <div class="card hidden" id="reset-card">
+    <h2 class="rm-title" style="margin-top:0">Nouveau mot de passe</h2>
+    <label>Nouveau mot de passe (8 caractères minimum)</label>
+    <input id="r-pass" type="password" autocomplete="new-password">
+    <div class="row" style="margin-top:14px"><button class="btn" onclick="setNewPassword()">Enregistrer</button></div>
+    <div id="r-msg" class="msg"></div>
+  </div>
+  <div class="card hidden" id="org-card">
+    <h2 class="rm-title" style="margin-top:0">Invitation organisateur</h2>
+    <div class="muted" data-who style="margin-bottom:8px"></div>
+    <p class="muted">Tu pourras créer et gérer tes propres ligues.</p>
+    <div id="org-fields">
+      <label>Ton nom (facultatif, pour ta fiche de joueur)</label>
+      <input id="org-name" placeholder="Prénom Nom">
+      <label>Sexe</label>
+      <select id="org-sexe"><option>Homme</option><option>Femme</option></select>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn" onclick="acceptOrganisateur()">Accepter l’invitation</button></div>
+    <div id="org-msg" class="msg"></div>
+  </div>
+  <div class="card hidden" id="join-card">
+    <h2 class="rm-title" id="join-title" style="margin-top:0">Demande d’adhésion</h2>
+    <div class="muted" data-who style="margin-bottom:8px"></div>
+    <div id="j-fiche">
+      <label>Ton nom</label>
+      <input id="j-name" placeholder="Prénom Nom">
+      <label>Sexe</label>
+      <select id="j-sexe"><option>Homme</option><option>Femme</option></select>
+    </div>
+    <div id="j-contact">
+      <label>Téléphone</label>
+      <input id="jp-tel" type="tel" placeholder="Ex. 514 555-0123">
+      <label>Courriel</label>
+      <input id="jp-mail" type="email" placeholder="Ex. nom@exemple.com">
+      <label>Contact d'urgence : nom</label>
+      <input id="jp-urg-nom" placeholder="Prénom Nom">
+      <label>Contact d'urgence : téléphone</label>
+      <input id="jp-urg-tel" type="tel" placeholder="Ex. 514 555-0199">
+    </div>
+    <div id="j-ratings">
+      <div id="jp-positions"></div>
+      <label>Forces</label>
+      <div id="jp-forces" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+      <label>Faiblesses</label>
+      <div id="jp-faiblesses" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+    </div>
+    <label>Statut demandé</label>
+    <select id="j-statut"><option>Régulier</option><option>Remplaçant</option></select>
+    <div class="row" style="margin-top:14px"><button class="btn" onclick="requestJoin()">Envoyer ma demande</button></div>
+    <div id="join-msg" class="msg"></div>
+  </div>
+  <div class="card hidden" id="wait-card">
+    <h2 class="rm-title" style="margin-top:0">Demande envoyée</h2>
+    <p class="muted">L’admin de la ligue doit approuver ta demande. La ligue apparaîtra dans « Mes ligues » une fois approuvée.</p>
+    <div class="row"><button class="btn" onclick="afterLogin()">Continuer</button></div>
+  </div>
+</main>
+</div>
+<div id="view-home" class="hidden">
+<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><span class="top-links"><a href="#" class="rm-top" onclick="event.preventDefault();showRoadmap()">Feuille de route</a><a href="#" class="rm-top" onclick="event.preventDefault();showMyFiche()">Ma fiche</a><a href="#" class="rm-top" onclick="event.preventDefault();signOut()">Déconnexion</a></span></header>
+<main>
+  <section id="home-list">
+    <div class="row" style="justify-content:space-between;margin:6px 0 14px"><h2 class="rm-title" style="margin:0">Mes ligues</h2><span class="row" style="margin:0;gap:8px"><button class="small hidden" id="btn-invit-admin" onclick="showHomeInvit()">Invitations admin</button><button class="btn hidden" id="btn-new-league" onclick="showCreate()">+ Créer une ligue</button></span></div>
+    <div id="home-quota" class="muted" style="font-size:14px;margin:-6px 0 12px"></div>
+    <div id="home-restore" class="row hidden" style="margin:-4px 0 12px"><button class="small" onclick="$('imp-file').click()">Restaurer une sauvegarde</button></div>
+    <div id="pending-list"></div>
+    <div id="home-msg" class="msg"></div>
+    <div id="league-list"></div>
+    <div id="all-leagues" class="hidden"></div>
+  </section>
+  <section id="home-create" class="hidden">
+    <div class="row" style="justify-content:space-between;margin:6px 0 14px"><h2 class="rm-title" id="c-title" style="margin:0">Créer une ligue</h2><a href="#" class="txt-link" style="color:var(--muted);text-decoration:none" onclick="event.preventDefault();showHome()">← Retour</a></div>
+    <div class="card">
+      <label>Nom de la ligue</label>
+      <input id="c-name" placeholder="Ex. La ligue des Combattants">
+      <label>Style de ligue</label>
+      <div class="style-opts" style="display:flex;flex-direction:column;gap:8px;margin:6px 0 12px">
+        <label style="display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;margin:0"><input type="radio" name="c-style" value="pickup" checked style="width:auto"> Pick-up (Équipes différentes)</label>
+        <label style="display:flex;align-items:center;gap:10px;font-weight:600;color:var(--muted);margin:0"><input type="radio" name="c-style" value="plusieurs" disabled style="width:auto"> Plusieurs équipes <span style="font-weight:400;font-size:13px">(bientôt disponible)</span></label>
+      </div>
+      <details class="legend">
+      <summary>Légende des cotes</summary>
+      <table>
+        <tr><td>A</td><td>Niveau NHL, AHL ou équivalent</td></tr>
+        <tr><td>B+</td><td>Niveau ECHL, LNAH, U Sports, NCAA ou équivalent</td></tr>
+        <tr><td>B-</td><td>Niveau CHL (Junior majeur) ou équivalent</td></tr>
+        <tr><td>C+</td><td>Niveau Junior AAA, Senior AAA, collégial ou équivalent</td></tr>
+        <tr><td>C-</td><td>Niveau Junior AA, Senior Élite ou équivalent</td></tr>
+        <tr><td>D+</td><td>Niveau compétitif AA-BB hockey mineur</td></tr>
+        <tr><td>D-</td><td>Niveau hockey mineur A</td></tr>
+        <tr><td>E+</td><td>Niveau hockey mineur B</td></tr>
+        <tr><td>E-</td><td>Niveau hockey mineur C, ligue adulte compétitive ou intermédiaire</td></tr>
+        <tr><td>F+</td><td>Ligue adulte récréative — expérience moyenne</td></tr>
+        <tr><td>F</td><td>Ligue adulte récréative — expérience limitée</td></tr>
+        <tr><td>F-</td><td>Débutant en ligue adulte</td></tr>
+        <tr><td>G</td><td>Apprend à patiner ou à jouer au hockey</td></tr>
+      </table>
+    </details>
+      <div class="grid2">
+        <div><label>Niveau cible</label><select id="c-cible"></select></div>
+        <div></div>
+      </div>
+      <div class="grid2">
+        <div><label>Calibre le plus fort</label><select id="c-min"></select></div>
+        <div><label>Calibre le plus faible</label><select id="c-max"></select></div>
+      </div>
+      <label>Description</label>
+      <textarea id="c-desc" rows="3" placeholder="Ex. Ligue mixte et amicale pour débutants et intermédiaires" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);color:var(--text);font-size:16px;font-family:inherit"></textarea>
+      <label>Logo (facultatif)</label>
+      <input type="file" id="c-logo" accept="image/*">
+      <img id="c-logo-prev" alt="" style="display:none;width:72px;height:72px;border-radius:50%;object-fit:cover;margin-top:8px;border:2px solid var(--line)">
+      <div id="c-msg" class="warn"></div>
+      <div class="row" style="margin-top:14px"><button class="btn" id="c-submit" onclick="createLeague()" style="width:100%">Créer la ligue</button></div>
+    </div>
+  </section>
+  <section id="home-invit" class="hidden">
+    <div class="row" style="justify-content:space-between;margin:6px 0 14px"><h2 class="rm-title" style="margin:0">Invitations admin</h2><a href="#" class="txt-link" style="color:var(--muted);text-decoration:none" onclick="event.preventDefault();showHome()">Retour</a></div>
+    <div class="card">
+      <h3 style="margin-top:0">Nouveau lien d’admin</h3>
+      <p class="muted">La personne qui ouvre ce lien peut créer des ligues, jusqu’au nombre que tu choisis.</p>
+      <label>Nombre de ligues permises</label>
+      <input id="inv-quota" type="number" min="0" value="1">
+      <div class="row" style="margin-top:10px"><button class="btn" onclick="createAdminInvite()">Créer le lien</button></div>
+      <div id="inv-msg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Liens envoyés</h3>
+      <div id="inv-list"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Admins et quotas</h3>
+      <div id="admin-list"></div>
+      <div id="admin-msg" class="msg"></div>
+    </div>
+  </section>
+  <section id="home-fiche" class="hidden">
+    <div class="row" style="justify-content:space-between;margin:6px 0 14px"><h2 class="rm-title" id="mf-title" style="margin:0">Ma fiche</h2><a href="#" class="txt-link" style="color:var(--muted);text-decoration:none" onclick="event.preventDefault();showHome()">← Retour</a></div>
+    <div class="card">
+      <p class="muted" style="margin-top:0">Ta fiche te suit dans toutes les ligues. Chaque ligue garde sa propre évaluation : tes changements ici s'appliquent aux prochaines inscriptions, pas aux ligues où tu es déjà inscrit.</p>
+      <label>Ton nom</label>
+      <input id="mf-name" placeholder="Prénom Nom">
+      <label>Sexe</label>
+      <select id="mf-sexe"><option>Homme</option><option>Femme</option></select>
+      <label>Téléphone</label>
+      <input id="mf-tel" type="tel" placeholder="Ex. 514 555-0123">
+      <label>Courriel</label>
+      <input id="mf-mail" type="email" placeholder="Ex. nom@exemple.com">
+      <label>Contact d'urgence : nom</label>
+      <input id="mf-urg-nom" placeholder="Prénom Nom">
+      <label>Contact d'urgence : téléphone</label>
+      <input id="mf-urg-tel" type="tel" placeholder="Ex. 514 555-0199">
+      <div id="mf-positions"></div>
+      <label>Forces</label>
+      <div id="mf-forces" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+      <label>Faiblesses</label>
+      <div id="mf-faiblesses" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+      <div class="row" style="margin-top:14px"><button class="btn" onclick="saveMyFiche()" style="width:100%">Enregistrer ma fiche</button></div>
+      <div id="mf-msg" class="msg"></div>
+    </div>
+  </section>
+</main>
+</div>
+<div id="view-roadmap" class="hidden"><main>
+<section id="tab-roadmap">
+  <a href="#" class="txt-link" style="color:var(--muted);text-decoration:none" onclick="event.preventDefault();goBack()">← Retour</a>
+  <h2 class="rm-title">Feuille de route de <span class="app-name">Flair Play</span></h2>
+  <div class="muted" style="margin:-4px 0 12px">Fonctionnalités à venir</div>
+  <p class="muted" style="line-height:1.6"><span class="app-name">Flair Play</span> continuera d’évoluer avec de nouvelles fonctionnalités visant à simplifier la gestion des ligues, à automatiser certaines tâches et à améliorer l’expérience des joueurs.</p>
+
+  <div class="card">
+    <div class="rm-prio">Priorité 1 — Base de données et sauvegarde</div>
+    <ul class="rm-list">
+      <li>Sauvegarder les équipes, les joueurs et leurs informations.</li>
+      <li>Conserver les pointages, les résultats des matchs et les statistiques.</li>
+      <li>Assurer la persistance des données entre les sessions.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="rm-prio">Priorité 2 — Gestion des présences</div>
+    <ul class="rm-list">
+      <li>Permettre aux joueurs réguliers et aux remplaçants de confirmer leur présence aux matchs.</li>
+      <li>Gérer les demandes de remplacement selon l’ordre chronologique.</li>
+      <li>Suivre les places disponibles et les joueurs confirmés.</li>
+      <li>Simplifier l’organisation des équipes avant chaque match.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="rm-prio">Priorité 3 — Gestion des paiements</div>
+    <ul class="rm-list">
+      <li>Suivre les paiements de chaque joueur et les soldes restants.</li>
+      <li>Enregistrer les dates de paiement et consulter l’historique des transactions.</li>
+      <li>Calculer le coût par joueur régulier et par remplaçant.</li>
+      <li>Visualiser rapidement les paiements reçus et les montants à percevoir.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="rm-prio">Priorité 4 — Pointage et statistiques</div>
+    <ul class="rm-list">
+      <li>Enregistrer les buts et les passes décisives.</li>
+      <li>Mettre à jour le pointage du match.</li>
+      <li>Comptabiliser les statistiques individuelles des joueurs.</li>
+      <li>Conserver l’historique des performances et des résultats.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="rm-prio">Priorité 5 — Expérience personnalisée</div>
+    <ul class="rm-list">
+      <li>Ajouter de nouvelles options de personnalisation pour les joueurs.</li>
+      <li>Améliorer l’ambiance et l’expérience pendant les matchs.</li>
+      <li>Intégrer progressivement de nouvelles fonctionnalités interactives.</li>
+    </ul>
+  </div>
+  <p class="muted" style="line-height:1.6">D’autres nouveautés sont également en préparation. L’objectif est de proposer une application toujours plus complète, conviviale et adaptée aux besoins des ligues de hockey récréatives.</p>
+  <div class="card" style="margin-top:18px">
+    <div class="rm-prio">Suggestions</div>
+    <div class="row" style="flex-wrap:nowrap">
+      <input id="sugg-input" placeholder="Ton idée de fonctionnalité…" maxlength="200" style="flex:1">
+      <button class="btn" onclick="addSuggestion()" style="white-space:nowrap">Ajouter</button>
+    </div>
+    <div class="muted" style="font-size:12px;margin:8px 0 4px">Clique sur + pour appuyer une idée. Tu ne peux voter qu'une fois par idée.</div>
+    <div id="sugg-list"></div>
+  </div>
+</section>
+</main></div>
+<div id="view-league" class="hidden">
+<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><span class="top-links"><a href="#" class="rm-top" onclick="event.preventDefault();showHome()">Mes ligues</a><a href="#" class="rm-top" onclick="event.preventDefault();showRoadmap()">Feuille de route</a><a href="#" class="rm-top" onclick="event.preventDefault();showMyFiche()">Ma fiche</a></span></header>
+<div id="support-banner" class="card warn hidden" style="margin:10px 16px 0"></div>
+<nav>
+  <button data-tab="joueurs" class="on">Joueurs</button>
+  <button data-tab="presences">Présences</button>
+  <button data-tab="equipes">Équipes</button>
+  <button data-tab="match">Match</button>
+  <button data-tab="stats">Stats</button>
+  <button data-tab="acces" id="nav-acces" class="hidden">Accès<span id="acces-badge" class="badge hidden"></span></button>
+</nav>
+<main>
+
+<article class="lg-card" aria-label="Ligue">
+  <div class="lg-band"></div>
+  <div class="lg-head">
+    <div class="lg-logo" id="lg-logo" aria-hidden="true">
+      <svg viewBox="0 0 100 100">
+        <path d="M50 6 L88 18 V46 C88 70 70 86 50 94 C30 86 12 70 12 46 V18 Z" fill="#132033" stroke="#7fd3ff" stroke-width="4"/>
+        <g transform="rotate(45 50 50)">
+          <path d="M46.5 66 L46.5 26 L49.5 11 L50 7 L50.5 11 L53.5 26 L53.5 66 Z" fill="#f5b942"/>
+          <path d="M50 12 L50 64" stroke="#fff6dc" stroke-width="0.8" opacity=".6"/>
+          <rect x="36" y="64" width="28" height="5" rx="2" fill="#f5b942"/>
+          <rect x="47.5" y="69" width="5" height="13" rx="2" fill="#8a5a14"/>
+          <path d="M50 81 L53 85 L50 89 L47 85 Z" fill="#f5b942"/>
+        </g>
+        <g transform="rotate(-45 50 50)">
+          <path d="M46.5 66 L46.5 26 L49.5 11 L50 7 L50.5 11 L53.5 26 L53.5 66 Z" fill="#7fd3ff"/>
+          <path d="M50 12 L50 64" stroke="#eaf8ff" stroke-width="0.8" opacity=".6"/>
+          <rect x="36" y="64" width="28" height="5" rx="2" fill="#7fd3ff"/>
+          <rect x="47.5" y="69" width="5" height="13" rx="2" fill="#2b5a78"/>
+          <path d="M50 81 L53 85 L50 89 L47 85 Z" fill="#7fd3ff"/>
+        </g>
+        <path d="M34 48 L34 54 A16 6.5 0 0 0 66 54 L66 48 Z" fill="#0b1420" stroke="#eaf2fb" stroke-width="2.5" stroke-linejoin="round"/>
+        <ellipse cx="50" cy="48" rx="16" ry="6.5" fill="#1b2d46" stroke="#eaf2fb" stroke-width="2.5"/>
+        <ellipse cx="50" cy="48" rx="9" ry="3.2" fill="none" stroke="#7fd3ff" stroke-width="1.2" opacity=".7"/>
+      </svg>
+    </div>
+    <div class="lg-info">
+      <h2 class="lg-name" id="lg-name"></h2>
+      <div class="lg-calibre">
+        <div class="lg-block">
+          <span class="lg-label">Niveau cible</span>
+          <span class="lg-badge" id="lg-badge"></span>
+        </div>
+        <div class="lg-block">
+          <span class="lg-label">Calibres</span>
+          <span class="lg-range" id="lg-range"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="lg-desc" id="lg-desc"></p>
+</article>
+
+<section id="tab-acces" class="hidden">
+  <div class="card row" style="justify-content:space-between">
+    <span class="muted">Informations de la ligue : nom, calibres, description, logo</span>
+    <button class="small" id="btn-edit-league" onclick="editLeague(currentLeague.id)">Modifier la ligue</button>
+  </div>
+  <div class="card">
+    <h2 class="rm-title" style="margin-top:0">Lien d’invitation</h2>
+    <p class="muted">Partage ce lien aux joueurs. Il est valide 7 jours et peut servir à plusieurs joueurs. Chaque demande doit être approuvée.</p>
+    <div class="row"><button class="btn" onclick="createJoinLink()">Créer un nouveau lien</button></div>
+    <div id="link-list" style="margin-top:12px"></div>
+    <div id="link-msg" class="msg"></div>
+  </div>
+  <div class="card">
+    <h2 class="rm-title" style="margin-top:0">Demandes en attente</h2>
+    <div class="row"><button class="small" onclick="loadRequests()">Actualiser</button></div>
+    <div id="req-list" style="margin-top:12px"></div>
+    <div id="req-msg" class="msg"></div>
+  </div>
+</section>
+<section id="tab-joueurs">
+<div id="lp-msg" class="msg"></div>
+  <div class="row" style="margin-bottom:12px">
+    <button class="btn" id="btn-open-form" onclick="openForm()" style="width:100%">+ Ajouter un joueur</button>
+  </div>
+  <div class="card hidden" id="form-card">
+    <h3 id="form-title">Ajouter un joueur</h3>
+    <label>Nom</label>
+    <input id="f-name" placeholder="Ex. Marc-André">
+    <label>Sexe</label>
+    <select id="f-sexe"><option>Homme</option><option>Femme</option></select>
+    <label>Statut</label>
+    <select id="f-statut"><option value="" disabled selected>Choisir son statut</option><option>Régulier</option><option>Remplaçant</option></select>
+    <div id="f-msg" class="warn"></div>
+    <details class="legend">
+      <summary>Légende des cotes</summary>
+      <table>
+        <tr><td>A</td><td>Niveau NHL, AHL ou équivalent</td></tr>
+        <tr><td>B+</td><td>Niveau ECHL, LNAH, U Sports, NCAA ou équivalent</td></tr>
+        <tr><td>B-</td><td>Niveau CHL (Junior majeur) ou équivalent</td></tr>
+        <tr><td>C+</td><td>Niveau Junior AAA, Senior AAA, collégial ou équivalent</td></tr>
+        <tr><td>C-</td><td>Niveau Junior AA, Senior Élite ou équivalent</td></tr>
+        <tr><td>D+</td><td>Niveau compétitif AA-BB hockey mineur</td></tr>
+        <tr><td>D-</td><td>Niveau hockey mineur A</td></tr>
+        <tr><td>E+</td><td>Niveau hockey mineur B</td></tr>
+        <tr><td>E-</td><td>Niveau hockey mineur C, ligue adulte compétitive ou intermédiaire</td></tr>
+        <tr><td>F+</td><td>Ligue adulte récréative — expérience moyenne</td></tr>
+        <tr><td>F</td><td>Ligue adulte récréative — expérience limitée</td></tr>
+        <tr><td>F-</td><td>Débutant en ligue adulte</td></tr>
+        <tr><td>G</td><td>Apprend à patiner ou à jouer au hockey</td></tr>
+      </table>
+    </details>
+    <div id="f-positions"></div>
+    <label>Forces</label>
+    <div id="pick-forces" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+    <label>Faiblesses</label>
+    <div id="pick-faiblesses" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+    <input id="f-forces" hidden>
+    <input id="f-faiblesses" hidden>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="f-save">Ajouter</button>
+      <button class="btn ghost" id="f-cancel">Annuler</button>
+    </div>
+  </div>
+  <div class="row" style="margin:4px 2px 10px;justify-content:space-between">
+    <span class="muted" id="count-line"></span>
+    <div class="row" style="gap:6px;flex-wrap:nowrap">
+      <span class="muted" style="white-space:nowrap">Trier par</span>
+      <select id="sort-mode" style="width:auto;padding:8px;font-size:14px">
+      <option value="nom">Nom (A→Z)</option>
+      <option value="cote_asc">Cote : faible → forte</option>
+      <option value="cote_desc">Cote : forte → faible</option>
+      <option value="date">Date de création (récent d'abord)</option>
+      <option value="sexe">Sexe</option>
+      <option value="position">Position</option>
+    </select>
+    </div>
+  </div>
+  <div class="row" style="gap:8px;margin-bottom:10px">
+    <button class="seg" id="seg-reg" onclick="setStatutView('Régulier')">Réguliers</button>
+    <button class="seg" id="seg-rem" onclick="setStatutView('Remplaçant')">Remplaçants</button>
+  </div>
+  <div id="player-list"></div>
+  <div class="card" style="margin-top:16px">
+    <h3>Sauvegarde</h3>
+    <div class="muted" style="margin-bottom:10px">Télécharge toutes tes données (joueurs, équipes, pointage) dans un fichier, puis recharge-le sur un autre appareil ou plus tard.</div>
+    <div class="row">
+      <button class="btn" id="btn-export">Exporter la ligue</button>
+      <button class="btn ghost" id="btn-export-players">Exporter les joueurs</button>
+      <button class="btn ghost" id="btn-import">Importer un fichier</button>
+      <input type="file" id="imp-file" accept="application/json,.json" style="display:none">
+    </div>
+    <div id="sauv-msg" class="muted" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<section id="tab-presences" class="hidden">
+<div class="card">
+  <div style="font-weight:700;margin-bottom:8px">Séance</div>
+  <select id="seance-select" onchange="selectSeance(this.value)" style="width:100%"></select>
+  <div id="seance-admin" class="hidden" style="margin-top:10px">
+    <input id="seance-name" placeholder="Nom de la séance (facultatif, ex. Lundi 9 nov.)">
+    <label>Début du match</label>
+    <input id="seance-debut" type="datetime-local">
+    <label>Date limite de réponse (24 h avant le début par défaut)</label>
+    <input id="seance-limite" type="datetime-local">
+    <label>Nombre de places</label>
+    <input id="seance-cap" type="number" min="1" value="22">
+    <div class="row" style="margin-top:8px"><button class="btn" onclick="createSeance()" style="width:100%">+ Nouvelle séance</button></div>
+    <div class="row" style="margin-top:8px"><button class="small" onclick="saveSeanceSettings()" style="width:100%">Enregistrer les réglages de cette séance</button></div>
+  </div>
+  <div id="seance-msg" class="msg"></div>
+</div>
+  <div class="card hidden" id="rep-box" style="margin-bottom:14px"></div>
+  <div class="card" id="wait-box" style="margin-bottom:14px">
+    <div style="font-weight:700;margin-bottom:8px">Confirmation des présences</div>
+    <div id="wait-stats" class="muted" style="font-size:14px;margin-bottom:10px"></div>
+    <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      <button class="seg" data-wait="Confirmés" onclick="setWaitFilter('Confirmés')">Confirmés</button>
+      <button class="seg" data-wait="Disponibles" onclick="setWaitFilter('Disponibles')">Disponibles</button>
+      <button class="seg" data-wait="Sans réponse" onclick="setWaitFilter('Sans réponse')">Sans réponse</button>
+      <button class="seg" data-wait="Absents" onclick="setWaitFilter('Absents')">Absents</button>
+    </div>
+    <div id="wait-list"></div>
+    <div id="wait-admin" class="hidden" style="margin-top:14px">
+      <label>Message pour le groupe</label>
+      <textarea id="wait-text" readonly rows="4" style="width:100%"></textarea>
+      <div class="row" style="margin-top:8px"><button class="small" onclick="copierMessage()">Copier le message</button></div>
+    </div>
+    <div id="wait-msg" class="msg"></div>
+  </div>
+  <div id="pres-tools" class="row" style="gap:8px;margin-bottom:10px">
+    <button class="seg" id="pres-reg" onclick="setPresStatut('Régulier')">Réguliers</button>
+    <button class="seg" id="pres-rem" onclick="setPresStatut('Remplaçant')">Remplaçants</button>
+  </div>
+  <div id="pres-head" class="row" style="justify-content:space-between;margin:0 2px 14px">
+    <span class="muted" id="pres-count"></span>
+    <span class="row" style="gap:16px">
+      <a href="#" class="txt-link ok" onclick="event.preventDefault();setAllPresence(true)">Tous présents</a>
+      <a href="#" class="txt-link bad" onclick="event.preventDefault();setAllPresence(false)">Tous absents</a>
+    </span>
+  </div>
+  <div id="pres-list"></div>
+</section>
+
+<section id="tab-equipes" class="hidden">
+  <div class="card">
+    <button class="btn" id="gen">Générer deux équipes équilibrées</button>
+    <div class="muted" style="margin-top:8px">Chaque joueur est placé à la position où sa cote est utilisée. Cible : 6 attaquants, 4 défenseurs, 1 gardien par équipe.</div>
+    <div id="gen-warn"></div>
+  </div>
+  <div class="muted" id="teams-ro" style="margin:0 2px 10px"></div>
+  <div class="warn" id="swap-msg" style="min-height:20px;text-align:center"></div>
+  <div class="diff" id="diff"></div>
+  <div class="teams">
+    <div class="team A" id="team-A"></div>
+    <div class="team B" id="team-B"></div>
+  </div>
+  <div class="card" id="matchups" style="margin-top:14px"></div>
+  <div class="card" style="margin-top:12px">
+    <h3>Joueurs non assignés</h3>
+    <div id="unassigned"></div>
+  </div>
+</section>
+
+<section id="tab-match" class="hidden">
+  <div id="match-seance" class="muted" style="margin:0 2px 10px"></div>
+  <div class="card">
+    <div class="score">
+      <div><div class="tn" id="sc-nameA"></div><div class="num" id="sc-A">0</div></div>
+      <div class="sep">–</div>
+      <div><div class="tn" id="sc-nameB"></div><div class="num" id="sc-B">0</div></div>
+    </div>
+    <div class="bigbtns">
+      <button class="ta" data-goal="A">But<br><small id="lbl-A"></small></button>
+      <button class="tb" data-goal="B">But<br><small id="lbl-B"></small></button>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button class="small danger" id="undo">Annuler le dernier événement</button>
+      <button class="small" id="finish-match" style="background:#16a34a;color:#fff;border:none;font-weight:700">Terminer le match</button>
+      <button class="small" id="reset-score">Remettre à zéro</button>
+    </div>
+  </div>
+  <div id="picker"></div>
+  <div class="card"><h3>Journal du match</h3><div id="log"></div></div>
+  <div class="card"><h3>Matchs terminés</h3><div id="history"></div></div>
+</section>
+
+<section id="tab-stats" class="hidden">
+  <div class="card">
+    <h3>Classement des pointeurs</h3>
+    <div class="muted" id="stats-sub" style="margin-bottom:12px"></div>
+    <div id="stats-table"></div>
+  </div>
+</section>
+
+
+</main>
+</div>
+
+
+<script src="app.js" defer></script>
+</body>
+</html>

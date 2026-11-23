@@ -1,0 +1,1863 @@
+// Nom de l'application : seul endroit à modifier pour le renommer
+const APP_NAME = 'Flair Play';
+const APP_SLUG = 'flair-play'; // utilisé pour les noms de fichiers exportés
+let KEY = null; // clé de stockage de la ligue ouverte
+const POS = ['Attaquant','Défenseur','Gardien'];
+// Échelle de cotes : chaque lettre a une valeur numérique utilisée pour équilibrer les équipes
+const COTES = [['A',12],['B+',11],['B-',10],['C+',9],['C-',8],['D+',7],['D-',6],['E+',5],['E-',4],['F+',3],['F',2],['F-',1],['G',0]];
+// Catalogue fixe : 10 forces et 10 faiblesses, chacune avec un ID et un nom uniques
+// Catalogue unique de 10 traits : chacun peut servir de force ou de faiblesse
+const TRAITS = [
+  {id:'T01', nom:'Vitesse'}, {id:'T02', nom:'Patinage'}, {id:'T03', nom:'Tir'},
+  {id:'T04', nom:'Lecture du jeu'}, {id:'T05', nom:'Passe'}, {id:'T06', nom:'Physique'},
+  {id:'T07', nom:'Positionnement'}, {id:'T08', nom:'Sang-froid'}, {id:'T09', nom:'Communication'},
+  {id:'T10', nom:'Discipline'}
+];
+let LIGUE_CIBLE = 'F'; // niveau cible de la ligue ouverte
+const cv = c => { const x = COTES.find(([l])=>l===c); return x ? x[1] : 0; };
+const numToLetter = x => COTES.reduce((best,c)=> Math.abs(c[1]-x*1.2) < Math.abs(best[1]-x*1.2) ? c : best)[0];
+const NEED = {'Attaquant':6,'Défenseur':4,'Gardien':1};
+
+// Modèle : joueur = {id,name,ratings:{Attaquant:7,Gardien:4},forces[],faiblesses[]}
+// Équipe = tableau de {id, role}
+let S = { players:[], traits:[], A:[], B:[], names:{A:'Équipe A',B:'Équipe B'}, events:[], score:{A:0,B:0} };
+let editingId = null;
+let formSel = {forces:[], faiblesses:[]}; // ids sélectionnés dans le formulaire
+function renderTraitPickers(){
+  ['forces','faiblesses'].forEach(k => {
+    const sel = formSel[k];
+    const list = S.traits;
+    $('pick-'+k).innerHTML = list.length
+      ? list.map(t => `<span class="chip ${sel.includes(t.id)?'on':''}" onclick="toggleTrait('${k}','${t.id}')">${esc(t.nom)}</span>`).join('')
+      : '<span class="muted">Aucune pour l\'instant : ajoute-en une ci-dessous.</span>';
+  });
+}
+window.toggleTrait = (k, id) => {
+  const a = formSel[k]; const i = a.indexOf(id);
+  if(i >= 0) a.splice(i,1); else a.push(id);
+  renderTraitPickers();
+};
+window.addTrait = k => {
+  const inp = $('new-'+k); const nom = inp.value.trim(); if(!nom) return;
+  const id = ensureTrait(nom);
+  if(!formSel[k].includes(id)) formSel[k].push(id);
+  inp.value = ''; save(); renderTraitPickers();
+};
+let pending = null;
+let finishArmed = null; // confirmation en deux clics pour terminer un match
+let sortMode = 'nom';
+let statutView = 'Régulier';
+// Joueurs existants sans statut = réguliers
+const statutOf = p => p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier';
+const isPresent = id => !!(S.presence && S.presence[id]); // absent par défaut
+window.setStatutView = v => { statutView = v; renderPlayers(); };
+
+/* ---------- stockage + migration de l'ancien format ---------- */
+function load(){
+  try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d) Object.assign(S, d); }catch(e){}
+  S.players = [];                    // les joueurs viennent de la base (voir loadLeaguePlayers)
+  S.traits = TRAITS; // catalogue fixe de 10 traits
+  S.presence = S.presence || {};
+  S.matches = S.matches || [];
+}
+// Stockage local : présences, matchs, équipes et score seulement (pas les joueurs)
+function save(){
+  try{ const { players, ...rest } = S; localStorage.setItem(KEY, JSON.stringify(rest)); }catch(e){}
+  if(teamsReady && currentSeance && isStaff()) saveTeamsDb();
+}
+// Équipes partagées : chargées depuis la séance, enregistrées dans la base
+let teamsReady = false, teamsTimer = null;
+function loadTeamsFromSeance(){
+  const e = currentSeance?.equipes || {};
+  S.A = Array.isArray(e.A) ? e.A : []; S.B = Array.isArray(e.B) ? e.B : [];
+  S.names = { A: e.names?.A || 'Équipe A', B: e.names?.B || 'Équipe B' };
+  teamsReady = !!currentSeance;
+}
+function saveTeamsDb(){
+  clearTimeout(teamsTimer);
+  teamsTimer = setTimeout(async () => {
+    const equipes = { A: S.A, B: S.B, names: S.names };
+    const { error } = await sb.from('seances').update({ equipes }).eq('id', currentSeance.id);
+    if(error) say('seance-msg', 'Équipes non enregistrées : ' + error.message, false);
+    else currentSeance.equipes = equipes;
+  }, 400);
+}
+async function refreshTeamsFromDb(){
+  if(currentSeance){
+    const { data } = await sb.from('seances').select('equipes').eq('id', currentSeance.id).maybeSingle();
+    if(data) currentSeance.equipes = data.equipes || { A: [], B: [] };
+    loadTeamsFromSeance();
+  }
+  renderTeams();
+}
+// Seul le staff modifie les équipes
+function peutModifierEquipes(){
+  if(isStaff()) return true;
+  say('swap-msg', 'Seul le capitaine ou un assistant peut modifier les équipes.', false);
+  return false;
+}
+function newUuid(){
+  if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2,'0')).join('');
+  return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
+}
+// Rafraîchit la ligue ouverte : badge des demandes et liste des joueurs
+async function refreshLeague(){
+  if(!currentLeague || !sb) return;
+  updateAccessBadge();
+  if(!$('tab-joueurs').classList.contains('hidden') && await loadLeaguePlayers()) renderPlayers();
+  if(!$('tab-presences').classList.contains('hidden')){ await loadSeancePresences(); renderPresences(); }
+  if(!$('tab-match').classList.contains('hidden')){ await loadCurrentMatch(); renderMatch(); }
+}
+function isAdmin(){ return !!(currentLeague && currentLeague.role === 'admin'); }
+// Staff = admin de la ligue ou sous-admin (présences, matchs, équipes, accès limité)
+function isStaff(){ return !!(currentLeague && (currentLeague.role === 'admin' || currentLeague.role === 'sous_admin')); }
+// Remet les équipes en cohérence avec les joueurs chargés
+function applyTeamsFix(){
+  const fix = arr => (arr||[]).map(x => typeof x==='string' ? {id:x, role:firstRole(x)} : x).filter(x=>pById(x.id));
+  S.A = fix(S.A); S.B = fix(S.B);
+  [S.A, S.B].forEach(arr => arr.forEach(e => { const p = pById(e.id); if(p && !p.ratings[e.role]) e.role = posesOf(p)[0]; }));
+}
+// Charge les joueurs de la ligue : fiche (nom, sexe) + évaluation propre à la ligue
+async function loadLeaguePlayers(){
+  const { data, error } = await sb.from('league_players')
+    .select('player_id, statut, ratings, forces, faiblesses, players(name, sexe, created_at, user_id)')
+    .eq('league_id', currentLeague.id);
+  if(error){ say('lp-msg', 'Erreur de chargement des joueurs : ' + error.message, false); return false; }
+  S.players = data.filter(r => r.players).map(r => ({
+    id: r.player_id, name: r.players.name, sexe: r.players.sexe, statut: r.statut,
+    ratings: r.ratings || {}, forces: r.forces || [], faiblesses: r.faiblesses || [],
+    createdAt: new Date(r.players.created_at).getTime(), userId: r.players.user_id
+  }));
+  const { data: mem } = await sb.from('league_members').select('user_id,role').eq('league_id', currentLeague.id);
+  const roleByUser = new Map((mem || []).map(m => [m.user_id, m.role]));
+  S.players.forEach(p => { p.role = roleByUser.get(p.userId) || 'player'; });
+  if((isStaff() || isSuperAdmin) && S.players.length){
+    const { data: cts } = await sb.from('player_contacts').select('player_id,telephone,courriel,urgence_nom,urgence_tel').in('player_id', S.players.map(p => p.id));
+    (cts || []).forEach(c => { const p = S.players.find(x => x.id === c.player_id); if(p) p.contacts = c; });
+  }
+  applyTeamsFix();
+  $('lp-msg').textContent = '';
+  return true;
+}
+// Ancien format (fichier JSON exporté) -> format actuel
+function normalizePlayer(p){
+  const ratings = {...(p.ratings||{})};
+  if(p.pos) ratings[p.pos] = p.rating ?? ratings[p.pos];
+  Object.keys(ratings).forEach(k => { if(typeof ratings[k]==='number') ratings[k] = numToLetter(ratings[k]); });
+  return { name: p.name, sexe: p.sexe || null, statut: p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier',
+           ratings, forces: toIds(p.forces||[]), faiblesses: toIds(p.faiblesses||[]) };
+}
+
+/* ---------- utilitaires ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pById = id => S.players.find(p => p.id === id);
+const posesOf = p => POS.filter(x => p.ratings[x] !== undefined);
+const firstRole = id => { const p = pById(id); return p ? posesOf(p)[0] : null; };
+const splitList = s => s.split(',').map(x => x.trim()).filter(Boolean);
+// Catalogue unique : chaque force/faiblesse a un ID unique et un nom unique
+const traitName = id => { const t = (S.traits||[]).find(x=>x.id===id); return t ? t.nom : id; };
+function ensureTrait(nom){
+  S.traits = S.traits || [];
+  const found = S.traits.find(t => t.nom.toLowerCase() === nom.toLowerCase());
+  if(found) return found.id;
+  const t = { id:'T'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), nom };
+  S.traits.push(t); return t.id;
+}
+// Accepte des noms (saisie) ou des IDs déjà existants, sans doublons
+function toIds(arr){
+  return (arr||[]).map(x => {
+    const t = TRAITS.find(t => t.id===x || t.nom.toLowerCase()===String(x).toLowerCase());
+    return t ? t.id : null; // hors catalogue = ignoré
+  }).filter((v,i,a) => v && a.indexOf(v)===i);
+}
+const fmt = n => Number(n).toLocaleString('fr-CA',{maximumFractionDigits:1});
+const sortEntries = arr => [...arr].sort((a,b)=> POS.indexOf(a.role)-POS.indexOf(b.role) || cv(pById(b.id).ratings[b.role])-cv(pById(a.id).ratings[a.role]));
+
+/* ---------- navigation ---------- */
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t){
+  if(t !== 'roadmap') setDeepLink(t);
+  ['joueurs','presences','equipes','match','stats','acces'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===t));
+  document.querySelector('.lg-card').classList.toggle('hidden', t==='roadmap'); // pas de carte ligue sur la feuille de route
+  if(t==='roadmap') renderSugg();
+  if(t==='joueurs' && currentLeague) loadLeaguePlayers().then(ok => { if(ok) renderPlayers(); });
+  if(t==='stats') loadFinishedMatches().then(renderStats);
+  if(t==='presences') loadSeancePresences().then(() => renderPresences());
+  if(t==='equipes') loadSeancePresences().then(() => refreshTeamsFromDb());
+  if(t==='match') loadFinishedMatches().then(renderMatch);
+  if(t==='acces'){ loadLinks(); loadRequests(); }
+}
+
+/* ---------- formulaire joueur ---------- */
+function buildPosForm(){
+  $('f-positions').innerHTML = `<div class="posrow" style="border-bottom:none;padding-bottom:2px"><span class="muted" style="flex:1;font-weight:700">Positions</span><span class="muted" style="width:96px;font-weight:700">Cote</span></div>` + POS.map(pos => `
+    <div class="posrow">
+      <label><input type="checkbox" id="chk-${pos}" onchange="togglePos('${pos}')"> ${pos}</label>
+      <div id="box-${pos}" class="cote-box hidden"><select id="r-${pos}">${COTES.map(([l])=>`<option>${l}</option>`).join('')}</select></div>
+    </div>`).join('');
+}
+window.togglePos = pos => {
+  const on = $('chk-'+pos).checked;
+  $('box-'+pos).classList.toggle('hidden', !on);
+  if(on) $('r-'+pos).value = LIGUE_CIBLE;
+};
+function setPosForm(ratings){
+  POS.forEach(pos => {
+    const on = ratings[pos] !== undefined;
+    $('chk-'+pos).checked = on;
+    $('box-'+pos).classList.toggle('hidden', !on);
+    $('r-'+pos).value = on ? ratings[pos] : LIGUE_CIBLE;
+  });
+}
+function resetForm(){
+  editingId = null;
+  formSel = {forces:[], faiblesses:[]};
+  renderTraitPickers();
+  $('f-name').value=''; $('f-sexe').value='Homme'; $('f-statut').value=''; $('f-forces').value=''; $('f-faiblesses').value='';
+  setPosForm({});
+  $('form-title').textContent='Ajouter un joueur';
+  $('f-save').textContent='Ajouter';
+}
+function showForm(open){
+  $('form-card').classList.toggle('hidden', !open);
+  $('btn-open-form').classList.toggle('hidden', open);
+}
+function closeForm(){ resetForm(); showForm(false); }
+window.openForm = () => { resetForm(); showForm(true); };
+$('f-cancel').onclick = closeForm;
+$('f-save').onclick = async () => {
+  if(!isStaff()) return;
+  const name = $('f-name').value.trim();
+  if(!name){ $('f-name').focus(); return; }
+  if(!$('f-statut').value){ $('f-msg').textContent = 'Choisis le statut du joueur (Régulier ou Remplaçant) avant d\'enregistrer.'; $('f-statut').focus(); return; }
+  const ratings = {};
+  POS.forEach(pos => { if($('chk-'+pos).checked) ratings[pos] = $('r-'+pos).value; });
+  if(!Object.keys(ratings).length){ $('f-msg').textContent = 'Coche au moins une position avant d’enregistrer.'; return; }
+  const sexe = $('f-sexe').value, statut = $('f-statut').value;
+  const forces = [...formSel.forces], faiblesses = [...formSel.faiblesses];
+  $('f-msg').textContent = 'Enregistrement…';
+  let err = null;
+  if(editingId){
+    // identité (nom, sexe) dans la fiche ; évaluation (cotes, forces, faiblesses, statut) dans la ligue
+    ({ error: err } = await sb.from('players').update({ name, sexe }).eq('id', editingId));
+    if(!err) ({ error: err } = await sb.from('league_players').update({ statut, ratings, forces, faiblesses })
+      .eq('league_id', currentLeague.id).eq('player_id', editingId));
+  } else {
+    const pid = newUuid();
+    ({ error: err } = await sb.from('players').insert({ id: pid, name, sexe, ratings, forces, faiblesses }));
+    if(!err) ({ error: err } = await sb.from('league_players').insert({ league_id: currentLeague.id, player_id: pid, statut, ratings, forces, faiblesses }));
+  }
+  if(err){ $('f-msg').textContent = 'Erreur : ' + err.message; return; }
+  $('f-msg').textContent = '';
+  await loadLeaguePlayers();
+  closeForm(); renderPlayers(); renderTeams();
+};
+window.editPlayer = id => {
+  const p = pById(id); if(!p) return;
+  editingId = id;
+  $('f-name').value = p.name;
+  $('f-sexe').value = p.sexe || 'Homme';
+  $('f-statut').value = statutOf(p);
+  formSel = {forces:[...p.forces], faiblesses:[...p.faiblesses]};
+  renderTraitPickers();
+  setPosForm(p.ratings);
+  $('form-title').textContent='Modifier le joueur';
+  $('f-save').textContent='Enregistrer';
+  $('f-cancel').classList.remove('hidden');
+  showForm(true);
+  $('form-card').scrollIntoView({behavior:'smooth',block:'start'});
+};
+let confirmDel = null;
+window.deletePlayer = async id => {
+  const p = pById(id); if(!p || !isStaff()) return;
+  if(confirmDel !== id){
+    confirmDel = id; renderPlayers();
+    setTimeout(() => { if(confirmDel===id){ confirmDel=null; renderPlayers(); } }, 4000);
+    return;
+  }
+  confirmDel = null;
+  const { error } = await sb.from('league_players').delete().eq('league_id', currentLeague.id).eq('player_id', id);
+  if(error){ $('lp-msg').textContent = 'Erreur : ' + error.message; return; }
+  S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id);
+  save(); await loadLeaguePlayers(); renderPlayers(); renderTeams();
+};
+function sortPlayers(arr){
+  const POSR = {'Défenseur':0,'Attaquant':1,'Gardien':2};
+  const avg = p => { const v = posesOf(p).map(x=>cv(p.ratings[x])); return v.reduce((s,n)=>s+n,0)/v.length; };
+  const primary = p => Math.min(...posesOf(p).map(x=>POSR[x]));
+  const multi = p => posesOf(p).length > 1 ? 1 : 0; // joueurs multi-positions en bordure de bloc
+  const sexRank = p => p.sexe==='Femme' ? 0 : p.sexe==='Homme' ? 1 : 2;
+  const goalie = p => p.ratings.Gardien !== undefined ? 1 : 0; // gardiens en dernier dans leur groupe
+  const byName = (a,b) => a.name.localeCompare(b.name,'fr');
+  const cmp = {
+    nom: (a,b) => byName(a,b),
+    cote_asc: (a,b) => avg(a)-avg(b) || byName(a,b),
+    cote_desc: (a,b) => avg(b)-avg(a) || byName(a,b),
+    date: (a,b) => (b.createdAt||0)-(a.createdAt||0) || byName(a,b),
+    sexe: (a,b) => sexRank(a)-sexRank(b) || goalie(a)-goalie(b) || byName(a,b),
+    position: (a,b) => primary(a)-primary(b) || multi(a)-multi(b) || sexRank(a)-sexRank(b) || byName(a,b)
+  };
+  return arr.sort(cmp[sortMode] || cmp.nom);
+}
+function renderPlayers(){
+  const nReg = S.players.filter(p=>statutOf(p)==='Régulier').length;
+  const nRem = S.players.filter(p=>statutOf(p)==='Remplaçant').length;
+  $('seg-reg').textContent = 'Réguliers (' + nReg + ')';
+  $('seg-rem').textContent = 'Remplaçants (' + nRem + ')';
+  $('seg-reg').classList.toggle('on', statutView==='Régulier');
+  $('seg-rem').classList.toggle('on', statutView==='Remplaçant');
+  $('count-line').textContent = (statutView==='Régulier' ? nReg : nRem) + ' joueur(s) affiché(s)';
+  const list = sortPlayers(S.players.filter(p => statutOf(p) === statutView));
+  $('player-list').innerHTML = list.length ? list.map(p => `
+    <div class="card ${p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':''} ${p.ratings.Gardien!==undefined?'gardien':''} ${statutOf(p)==='Remplaçant'?'remp':''}">
+      <div style="font-size:18px;font-weight:700;margin-bottom:6px">${esc(p.name)} ${p.sexe?`<span class="pill">${p.sexe}</span>`:''} ${statutOf(p)==='Remplaçant'?'<span class="pill">Remplaçant</span>':''} ${p.role==='admin'?'<span class="pill role-cap">Capitaine</span>':p.role==='sous_admin'?'<span class="pill role-ass">Assistant</span>':''}</div>
+      <div>${posesOf(p).map(pos=>`<span class="pill">${pos} <b>${p.ratings[pos]}</b></span>`).join('')}</div>
+      <div style="margin-top:8px">
+        ${p.forces.map(f=>`<span class="tag f">＋ ${esc(traitName(f))}</span>`).join('')}
+        ${p.faiblesses.map(f=>`<span class="tag w">－ ${esc(traitName(f))}</span>`).join('')}
+      </div>
+      ${(isStaff() || isSuperAdmin) && p.contacts ? `<div class="muted" style="font-size:14px;margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+        ${p.contacts.telephone ? '☎ ' + esc(p.contacts.telephone) + '<br>' : ''}${p.contacts.courriel ? '✉ ' + esc(p.contacts.courriel) + '<br>' : ''}
+        Urgence : ${esc(p.contacts.urgence_nom || '—')}${p.contacts.urgence_tel ? ' · ' + esc(p.contacts.urgence_tel) : ''}</div>` : ''}
+      <div class="row" style="justify-content:flex-end;margin-top:10px">
+        ${isAdmin() && p.userId ? `<button class="small" onclick="toggleSousAdmin('${p.id}', ${p.role === 'sous_admin'})">${p.role === 'sous_admin' ? 'Retirer Assistant' : 'Nommer Assistant'}</button>` : ''}
+        ${isStaff() ? `<button class="small btn-edit" onclick="editPlayer('${p.id}')">Modifier</button>
+        <button class="small btn-del ${confirmDel===p.id?'confirm':''}" onclick="deletePlayer('${p.id}')">${confirmDel===p.id ? 'Confirmer le retrait' : 'Retirer de la ligue'}</button>` : ''}
+      </div>
+    </div>`).join('')
+    : '<div class="card muted">Aucun joueur. Ajoute ton premier joueur ci-dessus.</div>';
+}
+
+/* ---------- équilibrage par rôle ---------- */
+function sumArr(a){ return a.reduce((s,x)=>s+x,0); }
+function lineScore(A,B){
+  const vals = (arr,role) => arr.filter(e=>e.role===role).map(e=>cv(pById(e.id).ratings[role])).sort((x,y)=>y-x);
+  const tot = arr => sumArr(arr.map(e=>cv(pById(e.id).ratings[e.role])));
+  const a=vals(A,'Attaquant'), b=vals(B,'Attaquant'), d=vals(A,'Défenseur'), f=vals(B,'Défenseur');
+  return Math.abs(sumArr(a.slice(0,3))-sumArr(b.slice(0,3))) + Math.abs(sumArr(a.slice(3,6))-sumArr(b.slice(3,6)))
+       + Math.abs(sumArr(d.slice(0,2))-sumArr(f.slice(0,2))) + Math.abs(sumArr(d.slice(2,4))-sumArr(f.slice(2,4)))
+       + 0.1*Math.abs(tot(A)-tot(B));
+}
+function improve(A,B){
+  let best = lineScore(A,B), improved = true, guard = 0;
+  while(improved && guard++ < 30){
+    improved = false;
+    ['Attaquant','Défenseur'].forEach(role => {
+      for(let i=0;i<A.length;i++){ if(A[i].role!==role) continue;
+        for(let j=0;j<B.length;j++){ if(B[j].role!==role) continue;
+          [A[i],B[j]] = [B[j],A[i]];
+          const sc = lineScore(A,B);
+          if(sc < best - 1e-9){ best = sc; improved = true; }
+          else { [A[i],B[j]] = [B[j],A[i]]; }
+        }
+      }
+    });
+  }
+}
+function autoBalance(){
+  const A=[], B=[], used = new Set();
+  // Gardiens d'abord (rare), puis défenseurs, puis attaquants
+  ['Gardien','Défenseur','Attaquant'].forEach(pos => {
+    const cands = S.players
+      .filter(p => p.ratings[pos]!==undefined && !used.has(p.id) && isPresent(p.id))
+      .sort((x,y)=> cv(y.ratings[pos])-cv(x.ratings[pos]))
+      .slice(0, NEED[pos]*2);
+    cands.forEach((p,i) => {
+      const round = Math.floor(i/2), k = i%2;
+      const toA = (round%2===0) ? k===0 : k===1; // serpentin
+      (toA?A:B).push({id:p.id, role:pos});
+      used.add(p.id);
+    });
+  });
+  improve(A,B);
+  S.A=A; S.B=B;
+  save(); renderTeams();
+}
+$('gen').onclick = () => {
+  if(!peutModifierEquipes()) return;
+  const warns = POS.filter(pos => S.players.filter(p=>p.ratings[pos]!==undefined && isPresent(p.id)).length < NEED[pos]*2)
+    .map(pos => `${pos} : ${S.players.filter(p=>p.ratings[pos]!==undefined && isPresent(p.id)).length}/${NEED[pos]*2} disponibles`);
+  $('gen-warn').innerHTML = warns.length
+    ? `<div class="warn">Pas assez de joueurs pour une équipe complète (${warns.join(' · ')}).</div>` : '';
+  autoBalance();
+};
+window.moveTo = (id, team) => {
+  if(!peutModifierEquipes()) return;
+  if(team && !isPresent(id)) return; // absent : pas dans les équipes
+  const role = firstRole(id);
+  S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id);
+  if(team) S[team].push({id, role});
+  save(); renderTeams();
+};
+window.setRole = (id, team, role) => {
+  if(!peutModifierEquipes()) return;
+  const e = S[team].find(x=>x.id===id); if(e){ e.role = role; e.slot = undefined; save(); renderTeams(); }
+};
+function teamStats(arr){
+  const total = arr.reduce((s,e)=>s+cv(pById(e.id).ratings[e.role]),0);
+  const counts = {}; POS.forEach(pos => counts[pos] = arr.filter(e=>e.role===pos).length);
+  return {total, counts, n: arr.length};
+}
+function countsLine(c){
+  return POS.map(pos => `<span style="color:${c[pos]===NEED[pos]?'var(--ok)':'var(--warn)'}">${pos.slice(0,3)} ${c[pos]}/${NEED[pos]}</span>`).join(' · ');
+}
+let swapSel = null; // {id, team} : joueur sélectionné avec ⇄
+let animIds = new Set(); // joueurs qui viennent d'être échangés
+let lastDiff = null;
+const CAP = {'Attaquant':6, 'Défenseur':4, 'Gardien':1};
+function sexColor(p){ return p.sexe==='Femme' ? '#f472b6' : p.sexe==='Homme' ? '#38bdf8' : 'var(--line)'; }
+function sumCote(list){ return list.filter(Boolean).reduce((s,e)=>s+cv(pById(e.id).ratings[e.role]),0); }
+// Chaque joueur reçoit un emplacement fixe (slot) dans sa ligne ou paire ; sans emplacement = surplus
+function normalizeSlots(key){
+  POS.forEach(role => {
+    const list = S[key].filter(e=>e.role===role);
+    const used = new Set();
+    list.forEach(e => { if(e.slot!=null && e.slot<CAP[role] && !used.has(e.slot)) used.add(e.slot); else e.slot = undefined; });
+    list.filter(e=>e.slot===undefined)
+      .sort((a,b)=>cv(pById(b.id).ratings[role])-cv(pById(a.id).ratings[role]))
+      .forEach(e => { let s=0; while(s<CAP[role] && used.has(s)) s++; if(s<CAP[role]){ e.slot=s; used.add(s); } else e.slot=null; });
+  });
+}
+function slotGrid(key){
+  normalizeSlots(key);
+  const grid = {'Attaquant':Array(6).fill(null), 'Défenseur':Array(4).fill(null), 'Gardien':[null]};
+  S[key].forEach(e => { if(e.slot!=null) grid[e.role][e.slot] = e; });
+  return grid;
+}
+function countRole(key, role){ return S[key].filter(e=>e.role===role).length; }
+function rowHTML(e, key){
+  const p = pById(e.id); const other = key==='A' ? 'B' : 'A';
+  const sel = (swapSel && swapSel.id===p.id ? ' sel' : '') + (animIds.has(p.id) ? ' swap-anim' : '');
+  return `<div class="member${sel}" style="border-left:5px solid ${sexColor(p)};padding-left:10px" onclick="rowClick('${p.id}','${key}')">
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div class="n">${esc(p.name)} <span class="muted">· ${p.ratings[e.role]}</span></div>
+      <div class="row" style="gap:4px;flex-wrap:nowrap">
+        <select onclick="event.stopPropagation()" onchange="setRole('${p.id}','${key}',this.value)" style="width:auto;padding:4px 6px;font-size:12px">${posesOf(p).map(pos=>`<option ${pos===e.role?'selected':''}>${pos}</option>`).join('')}</select>
+        <button class="small" onclick="event.stopPropagation();toggleSel('${p.id}','${key}')" title="Échanger">⇄</button>
+        <button class="small danger" onclick="event.stopPropagation();moveTo('${p.id}',null)" title="Remettre dans non assignés">✕</button>
+      </div>
+    </div></div>`;
+}
+function slotRows(key, role, idxs, grid){
+  return idxs.map(i => {
+    const e = grid[role][i];
+    return e ? rowHTML(e,key) : `<div class="member vacant" onclick="slotClick('${key}','${role}',${i})">Vacant</div>`;
+  }).join('');
+}
+window.toggleSel = (id, key) => {
+  if(!peutModifierEquipes()) return;
+  swapSel = (swapSel && swapSel.id===id) ? null : {id, team:key};
+  renderTeams();
+};
+window.rowClick = (id, key) => {
+  if(!swapSel) return;
+  if(swapSel.id===id){ swapSel=null; renderTeams(); return; }
+  const tA = swapSel.team;
+  const a = S[tA].find(x=>x.id===swapSel.id), b = S[key].find(x=>x.id===id);
+  if(!a || !b){ swapSel=null; renderTeams(); return; }
+  if(!posesOf(pById(a.id)).includes(b.role) || !posesOf(pById(b.id)).includes(a.role)){
+    $('swap-msg').textContent = 'Impossible : un des deux joueurs ne joue pas ce poste.'; return;
+  }
+  const aNew = {id:a.id, role:b.role, slot:b.slot};
+  const bNew = {id:b.id, role:a.role, slot:a.slot};
+  S.A = S.A.filter(x=>x.id!==a.id && x.id!==b.id);
+  S.B = S.B.filter(x=>x.id!==a.id && x.id!==b.id);
+  S[key].push(aNew); S[tA].push(bNew);
+  animIds = new Set([a.id, b.id]);
+  swapSel = null; save(); renderTeams(); renderMatch();
+};
+window.slotClick = (team, role, idx) => {
+  if(!peutModifierEquipes()) return;
+  if(!swapSel) return;
+  const a = S[swapSel.team].find(x=>x.id===swapSel.id);
+  if(!a){ swapSel=null; renderTeams(); return; }
+  if(!posesOf(pById(a.id)).includes(role)){ $('swap-msg').textContent = 'Ce joueur ne joue pas ce poste.'; return; }
+  S.A = S.A.filter(x=>x.id!==a.id); S.B = S.B.filter(x=>x.id!==a.id);
+  S[team].push({id:a.id, role, slot:idx});
+  animIds = new Set([a.id]);
+  swapSel = null; save(); renderTeams(); renderMatch();
+};
+function renderMatchups(){
+  const gA = slotGrid('A'), gB = slotGrid('B');
+  const rows = [
+    ['Ligne 1 · attaque', sumCote(gA.Attaquant.slice(0,3)), sumCote(gB.Attaquant.slice(0,3))],
+    ['Ligne 2 · attaque', sumCote(gA.Attaquant.slice(3,6)), sumCote(gB.Attaquant.slice(3,6))],
+    ['Paire 1 · défense', sumCote(gA['Défenseur'].slice(0,2)), sumCote(gB['Défenseur'].slice(0,2))],
+    ['Paire 2 · défense', sumCote(gA['Défenseur'].slice(2,4)), sumCote(gB['Défenseur'].slice(2,4))],
+    ['Gardien', sumCote(gA.Gardien), sumCote(gB.Gardien)]
+  ];
+  $('matchups').innerHTML = `<h3>Affrontements</h3>` + rows.map(([l,a,b]) => {
+    const d = Math.abs(a-b);
+    return `<div class="mrow"><span>${l}</span><b style="color:var(--a)">${a}</b><span class="muted">vs</span><b style="color:var(--b)">${b}</b><span style="color:${d<=1?'var(--ok)':'var(--warn)'}">écart ${d}</span></div>`;
+  }).join('');
+}
+let presStatut = 'Régulier';
+const SUGG_KEY = 'flair-play-suggestions', VOTE_KEY = 'flair-play-votes';
+function loadSugg(){ try{ return JSON.parse(localStorage.getItem(SUGG_KEY)) || []; }catch(e){ return []; } }
+function saveSugg(a){ try{ localStorage.setItem(SUGG_KEY, JSON.stringify(a)); }catch(e){} }
+function loadVotes(){ try{ return JSON.parse(localStorage.getItem(VOTE_KEY)) || []; }catch(e){ return []; } }
+function saveVotes(a){ try{ localStorage.setItem(VOTE_KEY, JSON.stringify(a)); }catch(e){} }
+function renderSugg(){
+  const list = loadSugg().sort((a,b) => (b.votes-a.votes) || (a.createdAt-b.createdAt));
+  const voted = loadVotes();
+  $('sugg-list').innerHTML = list.length ? list.map(s => `
+    <div class="sugg-row">
+      <button class="plus ${voted.includes(s.id)?'on':''}" onclick="voteSugg('${s.id}')" ${voted.includes(s.id)?'disabled':''}>+ ${s.votes}</button>
+      <span style="min-width:0;overflow-wrap:anywhere">${esc(s.text)}</span>
+    </div>`).join('')
+    : '<div class="muted" style="padding:8px 0">Aucune suggestion pour l\'instant. Sois le premier !</div>';
+}
+window.addSuggestion = () => {
+  const inp = $('sugg-input'); const text = inp.value.trim(); if(!text) return;
+  const a = loadSugg();
+  a.push({id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), text, votes:0, createdAt: Date.now()});
+  saveSugg(a); inp.value = ''; renderSugg();
+};
+window.voteSugg = id => {
+  const v = loadVotes(); if(v.includes(id)) return;
+  const a = loadSugg(); const s = a.find(x => x.id===id); if(!s) return;
+  s.votes++; saveSugg(a); v.push(id); saveVotes(v); renderSugg();
+};
+
+/* ---------- Réponses, places et liste d'attente ---------- */
+const isoOf = v => v ? new Date(v).toISOString() : null;
+const limiteParDefaut = debutIso => debutIso ? new Date(new Date(debutIso).getTime() - 24 * 3600e3).toISOString() : null;
+const fmtDT = iso => iso ? new Date(iso).toLocaleString('fr-CA', { weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : '—';
+const toLocalInput = iso => {
+  if(!iso) return '';
+  const d = new Date(iso), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+function fillSeanceSettings(){
+  $('seance-debut').value = toLocalInput(currentSeance?.debut);
+  $('seance-limite').value = toLocalInput(currentSeance?.date_limite);
+  $('seance-cap').value = currentSeance?.capacite || 22;
+}
+window.saveSeanceSettings = async () => {
+  if(!isStaff() || !currentSeance) return;
+  const debut = isoOf($('seance-debut').value);
+  const limite = isoOf($('seance-limite').value) || limiteParDefaut(debut);
+  const capacite = parseInt($('seance-cap').value, 10);
+  if(!(capacite > 0)) return say('seance-msg', 'Nombre de places invalide.', false);
+  const { error } = await sb.from('seances').update({ debut, date_limite: limite, capacite,
+    date_seance: new Date(debut || currentSeance.date_seance).toLocaleDateString('en-CA') }).eq('id', currentSeance.id);
+  if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
+  const id = currentSeance.id;
+  await loadSeances(); await selectSeance(id);
+  say('seance-msg', 'Réglages enregistrés.', true);
+};
+const rowOf = id => (S.presRow && S.presRow[id]) || null;
+const deadlinePassed = () => !!(currentSeance?.date_limite && Date.now() > new Date(currentSeance.date_limite).getTime());
+// Places : les réguliers qui n'ont pas encore répondu gardent leur place jusqu'à la date limite
+function compteurs(){
+  const cap = currentSeance?.capacite || 0;
+  const confirmes = S.players.filter(p => rowOf(p.id)?.place === 'confirme').length;
+  const reserves = deadlinePassed() ? 0 : S.players.filter(p => statutOf(p) === 'Régulier' && !rowOf(p.id)?.reponse).length;
+  return { cap, confirmes, reserves, libres: cap - confirmes, dispoRem: cap - confirmes - reserves };
+}
+function rangAttente(id){
+  const att = S.players.filter(p => rowOf(p.id)?.place === 'attente')
+    .sort((a,b) => new Date(rowOf(a.id).repondu_at || 0) - new Date(rowOf(b.id).repondu_at || 0));
+  const i = att.findIndex(p => p.id === id);
+  return i < 0 ? null : i + 1;
+}
+function etatDe(p){
+  const r = rowOf(p.id) || {};
+  if(r.place === 'confirme') return { key:'conf', label:'Confirmé' };
+  if(r.place === 'attente') return { key:'att', label:'Disponible · n° ' + rangAttente(p.id) };
+  if(r.reponse === 'non') return { key:'abs', label:'Absent' };
+  return { key:'sans', label:'Sans réponse' };
+}
+const WAIT_KEY = { 'Confirmés': 'conf', 'Disponibles': 'att', 'Sans réponse': 'sans', 'Absents': 'abs' };
+let presWait = 'Confirmés';
+window.setWaitFilter = v => { presWait = v; renderWaitlist(); };
+function renderWaitlist(){
+  const admin = isStaff();
+  $('wait-admin').classList.toggle('hidden', !admin || !currentSeance);
+  majApercuMessage();
+  document.querySelectorAll('[data-wait]').forEach(b => b.classList.toggle('on', b.dataset.wait === presWait));
+  if(!currentSeance){
+    $('wait-stats').textContent = '';
+    $('wait-list').innerHTML = '<div class="card muted">Crée une séance pour voir les places.</div>';
+    return;
+  }
+  const c = compteurs();
+  $('wait-stats').innerHTML = `Places : <b>${c.confirmes} / ${c.cap}</b> confirmées · réservées aux réguliers sans réponse : <b>${c.reserves}</b> · libres pour remplaçants : <b class="${c.dispoRem > 0 ? '' : 'off'}">${Math.max(c.dispoRem, 0)}</b>`
+    + (currentSeance.date_limite ? `<br>Date limite : ${fmtDT(currentSeance.date_limite)}${deadlinePassed() ? ' (passée)' : ''}` : '');
+  const ordre = p => { const k = etatDe(p).key; return [({conf:0, att:1, sans:2, abs:3})[k], k === 'att' ? rangAttente(p.id) : 0, statutOf(p) === 'Remplaçant' ? 1 : 0]; };
+  const filtre = WAIT_KEY[presWait];
+  const list = S.players.filter(p => !filtre || etatDe(p).key === filtre)
+    .sort((a,b) => { const A = ordre(a), B = ordre(b); return A[0]-B[0] || A[1]-B[1] || A[2]-B[2] || a.name.localeCompare(b.name,'fr'); });
+  $('wait-list').innerHTML = list.length ? list.map(p => {
+    const e = etatDe(p);
+    const btn = !isStaff() ? '' : e.key === 'att'
+      ? `<button class="small" onclick="placerJoueur('${p.id}','confirme')">Confirmer</button>`
+      : e.key === 'conf' ? `<button class="small" onclick="placerJoueur('${p.id}','retirer')">Retirer de l’équipe</button>` : '';
+    return `<div class="card ${statutOf(p) === 'Remplaçant' ? 'remp' : ''}">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+        <div style="min-width:0">
+          <div style="font-size:17px;font-weight:700">${esc(p.name)} <span class="pill statut-${statutOf(p) === 'Remplaçant' ? 'rem' : 'reg'}">${statutOf(p)}</span></div>
+          <div style="margin-top:6px"><span class="pill">${e.label}</span></div>
+        </div>${btn}
+      </div></div>`;
+  }).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
+}
+window.placerJoueur = async (id, action) => {
+  if(!isStaff() || !currentSeance) return;
+  const r = rowOf(id) || {};
+  let cible = action;
+  if(action === 'retirer') cible = r.reponse === 'oui' ? 'attente' : null;
+  if(cible === 'confirme'){
+    const c = compteurs();
+    const libre = deadlinePassed() ? c.libres : c.dispoRem;
+    if(libre <= 0 && !confirm('Il ne reste pas de place libre selon la règle (places réservées aux réguliers). Confirmer quand même ?')) return;
+  }
+  const { error } = await sb.from('presences').upsert({ seance_id: currentSeance.id, player_id: id, place: cible, present: cible === 'confirme' });
+  if(error) return say('wait-msg', 'Erreur : ' + error.message, false);
+  if(cible !== 'confirme'){ S.A = S.A.filter(x => x.id !== id); S.B = S.B.filter(x => x.id !== id); }
+  await loadSeancePresences(); renderPresences(); renderTeams();
+};
+// Message pré-rempli : lien direct vers l'onglet Présences de la ligue
+function texteMessage(){
+  const c = compteurs();
+  const base = location.href.split('?')[0].split('#')[0];
+  const url = base + '#ligue=' + currentLeague.id + '&onglet=presences';
+  return `Présences : ${currentSeance.nom || 'séance'}${currentSeance.debut ? ' · ' + fmtDT(currentSeance.debut) : ''}\n`
+    + `Réponds ici : ${url}\n`
+    + `Date limite : ${fmtDT(currentSeance.date_limite)}\n`
+    + `Places : ${c.cap}`;
+}
+function majApercuMessage(){
+  if(!isAdmin() && !isStaff()) return;
+  $('wait-text').value = currentSeance && currentSeance.date_limite
+    ? texteMessage()
+    : 'Enregistre la date limite de la séance (Réglages de séance) pour voir le message.';
+}
+window.copierMessage = async () => {
+  if(!currentSeance || !currentSeance.date_limite) return say('wait-msg', 'Enregistre d’abord la date limite de la séance.', false);
+  const txt = texteMessage();
+  $('wait-text').value = txt;
+  try{ await navigator.clipboard.writeText(txt); say('wait-msg', 'Message copié. Colle-le dans le groupe.', true); }
+  catch(e){ $('wait-text').select(); say('wait-msg', 'Copie automatique impossible : le texte est sélectionné, copie-le à la main.', false); }
+};
+function renderReponse(){
+  const box = $('rep-box');
+  if(!currentSeance || !S.myId || !S.players.some(p => p.id === S.myId)){ box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const moi = S.players.find(p => p.id === S.myId);
+  const rem = statutOf(moi) === 'Remplaçant';
+  const r = rowOf(S.myId) || {};
+  const e = etatDe({ id: S.myId });
+  const rang = rangAttente(S.myId);
+  const limite = currentSeance.date_limite ? 'Date limite : ' + fmtDT(currentSeance.date_limite) : 'Pas de date limite';
+  const libOui = rem ? 'Disponible' : 'Présent';
+  const libNon = rem ? 'Indisponible' : 'Absent';
+  // Boutons : sans réponse = estompés ; un choix = celui-ci en couleur pleine, l'autre estompé
+  const cls = (val) => {
+    const base = val === 'oui' ? (rem ? 'rem-oui' : 'rep-oui') : 'rem-non';
+    if(!r.reponse) return `rep-btn ${base} faded`;
+    return `rep-btn ${base} ${r.reponse === val ? 'sel' : 'faded'}`;
+  };
+  // Encadré d'état : clair pour le joueur
+  let etat, couleur;
+  if(e.key === 'conf'){
+    couleur = 'ok'; etat = '<b>Tu es confirmé(e) pour cette séance.</b>';
+  } else if(e.key === 'att'){
+    couleur = 'att';
+    const raison = (!rem && deadlinePassed()) ? 'La date limite est passée : tu es en file d’attente.'
+      : (!rem) ? 'Toutes les places sont prises : tu es en file d’attente.'
+      : 'Tu es disponible : l’admin confirmera les remplaçants dans l’ordre des réponses.';
+    etat = `<b>En attente, n° ${rang}.</b><br>${raison}`;
+  } else if(e.key === 'abs'){
+    couleur = 'bad'; etat = `<b>${rem ? 'Tu es indisponible.' : 'Tu ne seras pas là.'}</b>`;
+  } else {
+    couleur = 'none'; etat = '<b>Tu n’as pas encore répondu.</b>';
+  }
+  box.innerHTML = `<div style="font-weight:700;margin-bottom:6px">Ma réponse</div>
+    <div class="muted" style="font-size:14px;margin-bottom:12px">${limite}</div>
+    <div class="row" style="gap:8px;margin-bottom:12px">
+      <button class="${cls('oui')}" onclick="repondre('oui')">${libOui}</button>
+      <button class="${cls('non')}" onclick="repondre('non')">${libNon}</button>
+    </div>
+    <div class="rep-status ${couleur}">${etat}</div>
+    <div id="rep-msg" class="msg"></div>`;
+}
+window.repondre = async reponse => {
+  if(!currentSeance) return;
+  const { error } = await sb.rpc('repondre_presence', { p_seance: currentSeance.id, p_reponse: reponse });
+  if(error) return say('rep-msg', 'Erreur : ' + error.message, false);
+  await loadSeancePresences(); renderPresences(); renderTeams();
+  say('rep-msg', reponse === 'oui' ? 'Réponse enregistrée.' : 'Merci, ta place est libérée.', true);
+};
+
+window.setPresStatut = v => { presStatut = v; renderPresences(); };
+window.toggleSousAdmin = async (id, estSous) => {
+  if(!isAdmin()) return;
+  const { error } = await sb.rpc('set_sous_admin', { p_league: currentLeague.id, p_player: id, p_on: !estSous });
+  if(error) return say('lp-msg', 'Erreur : ' + error.message, false);
+  say('lp-msg', estSous ? 'Assistant retiré.' : 'Assistant nommé. Il verra ses nouveaux droits à sa prochaine ouverture de la ligue.', true);
+  if(await loadLeaguePlayers()) renderPlayers();
+};
+window.togglePresence = async id => {
+  if(!isStaff() || !currentSeance) return;
+  const now = !isPresent(id);
+  const r = rowOf(id) || {};
+  const place = now ? 'confirme' : (r.reponse === 'oui' ? 'attente' : null);
+  const obj = { seance_id: currentSeance.id, player_id: id, place, present: now };
+  if(!now && !r.reponse) obj.reponse = 'non';
+  const { error } = await sb.from('presences').upsert(obj);
+  if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
+  if(!now){ S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id); }
+  await loadSeancePresences(); renderPresences(); renderTeams();
+};
+window.setAllPresence = async v => {
+  // ne touche que la liste affichée (Réguliers ou Remplaçants)
+  if(!isStaff() || !currentSeance) return;
+  const list = S.players.filter(p => statutOf(p) === presStatut);
+  if(!list.length) return;
+  const rows = list.map(p => {
+    const r = rowOf(p.id) || {};
+    const obj = { seance_id: currentSeance.id, player_id: p.id, present: v,
+      place: v ? 'confirme' : (r.reponse === 'oui' ? 'attente' : null) };
+    if(!v && !r.reponse) obj.reponse = 'non';
+    return obj;
+  });
+  const { error } = await sb.from('presences').upsert(rows);
+  if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
+  if(!v){
+    const ids = new Set(list.map(p => p.id));
+    S.A = S.A.filter(x => !ids.has(x.id));
+    S.B = S.B.filter(x => !ids.has(x.id));
+  }
+  await loadSeancePresences(); renderPresences(); renderTeams();
+};
+// Couleur du bouton : vert = présent/confirmé, jaune = disponible, rouge = indisponible, gris = sans réponse
+function classeBouton(p){
+  const rep = rowOf(p.id)?.reponse;
+  if(isPresent(p.id)) return 'on';
+  if(statutOf(p) === 'Remplaçant'){
+    if(rep === 'oui') return 'dispo';
+    if(rep === 'non') return 'indispo';
+    return 'wait';
+  }
+  return rep ? '' : 'wait';
+}
+function etiquetteBouton(p){
+  const rep = rowOf(p.id)?.reponse;
+  if(isPresent(p.id)) return 'Présent';
+  if(statutOf(p) === 'Remplaçant'){
+    return rep === 'oui' ? 'Disponible' : rep === 'non' ? 'Indisponible' : 'Sans réponse';
+  }
+  return rep ? 'Absent' : 'Sans réponse';
+}
+function renderPresences(){
+  const admin = isStaff();
+  renderWaitlist(); renderReponse();
+  // Liste Réguliers/Remplaçants : capitaine, assistants et super admin seulement
+  const voirListe = isStaff() || isSuperAdmin;
+  ['pres-tools','pres-head','pres-list'].forEach(id => $(id).classList.toggle('hidden', !voirListe));
+  $('seance-admin').classList.toggle('hidden', !admin);
+  const list = S.players.filter(p => statutOf(p) === presStatut).sort((a,b) => a.name.localeCompare(b.name,'fr'));
+  const nPres = list.filter(p => isPresent(p.id)).length;
+  $('pres-reg').classList.toggle('on', presStatut==='Régulier');
+  $('pres-rem').classList.toggle('on', presStatut==='Remplaçant');
+  if(!currentSeance){
+    $('pres-count').textContent = '';
+    $('pres-list').innerHTML = '<div class="card muted">Crée une séance ci-dessus pour marquer les présences.</div>';
+    return;
+  }
+  $('pres-count').textContent = nPres + ' / ' + list.length + ' présent(s)';
+  $('pres-list').innerHTML = list.length ? list.map(p => `
+    <div class="card ${p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':''} ${statutOf(p)==='Remplaçant'?'remp':''}">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+        <div style="min-width:0">
+          <div style="font-size:17px;font-weight:700">${esc(p.name)} <span class="pill statut-${statutOf(p)==='Remplaçant'?'rem':'reg'}">${statutOf(p)}</span></div>
+          <div style="margin-top:6px">${posesOf(p).map(pos=>`<span class="pill">${pos}</span>`).join('')}</div>
+        </div>
+        <button class="pres-btn ${classeBouton(p)}" ${admin ? `onclick="togglePresence('${p.id}')"` : 'disabled'}>${etiquetteBouton(p)}</button>
+      </div>
+    </div>`).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
+}
+
+function renderTeams(){
+  $('tab-equipes').classList.toggle('readonly', !isStaff());
+  $('teams-ro').textContent = isStaff() ? '' : 'Lecture seule : seul le capitaine ou un assistant modifie les équipes.';
+  const d = Math.abs(sumCote(S.A) - sumCote(S.B));
+  $('diff').innerHTML = (S.A.length||S.B.length)
+    ? `Écart de cote total : <b class="${d<=1?'':'off'}">${d}</b> point(s)`
+    : '<span class="muted">Génère les équipes ou assigne les joueurs manuellement.</span>';
+  if(lastDiff!==null && lastDiff!==d){ const el=$('diff'); el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+  lastDiff = d;
+  $('tab-equipes').classList.toggle('swap-mode', !!swapSel);
+  $('swap-msg').textContent = swapSel ? 'Clique sur un autre joueur ou sur un poste Vacant pour l\'échanger. Clique à nouveau sur ⇄ pour annuler.' : '';
+  const cnt = (n,need) => `<span style="color:${n===need?'var(--ok)':'var(--warn)'}">${n}/${need}</span>`;
+  const teamHTML = key => {
+    const g = slotGrid(key);
+    const surplus = S[key].filter(e=>e.slot==null);
+    return `
+      <input value="${esc(S.names[key])}" ${isStaff() ? '' : 'readonly title="Seul le capitaine ou un assistant peut changer le nom"'} onchange="S.names['${key}']=this.value.trim()||'${key==='A'?'Équipe A':'Équipe B'}';save();renderMatch();renderTeams()">
+      <div class="muted" style="margin-bottom:10px">Total ${sumCote(S[key])}</div>
+      <div class="sec">
+        <div class="sec-h">Attaquants ${cnt(countRole(key,'Attaquant'),6)}</div>
+        <div class="lbl">Ligne 1</div>${slotRows(key,'Attaquant',[0,1,2],g)}
+        <div class="lbl">Ligne 2</div>${slotRows(key,'Attaquant',[3,4,5],g)}
+      </div>
+      <div class="sec">
+        <div class="sec-h">Défense ${cnt(countRole(key,'Défenseur'),4)}</div>
+        <div class="lbl">Paire 1</div>${slotRows(key,'Défenseur',[0,1],g)}
+        <div class="lbl">Paire 2</div>${slotRows(key,'Défenseur',[2,3],g)}
+      </div>
+      <div class="sec">
+        <div class="sec-h">Gardien ${cnt(countRole(key,'Gardien'),1)}</div>
+        ${slotRows(key,'Gardien',[0],g)}
+      </div>
+      ${surplus.length ? `<div class="sec"><div class="lbl">En surplus</div>${surplus.map(e=>rowHTML(e,key)).join('')}</div>` : ''}`;
+  };
+  $('team-A').innerHTML = teamHTML('A');
+  $('team-B').innerHTML = teamHTML('B');
+
+  const assigned = new Set([...S.A,...S.B].map(e=>e.id));
+  const un = S.players.filter(p=>!assigned.has(p.id) && isPresent(p.id));
+  $('unassigned').innerHTML = un.length ? un.map(p=>`
+    <div class="member row" style="justify-content:space-between;flex-wrap:nowrap;border-left:5px solid ${sexColor(p)};padding-left:10px">
+      <div class="n">${esc(p.name)} <span class="muted">· ${posesOf(p).join(', ')}</span></div>
+      <div class="row" style="gap:4px;flex-wrap:nowrap">
+        <button class="small" style="background:var(--a);color:#fff;border:none" onclick="moveTo('${p.id}','A')">→ A</button>
+        <button class="small" style="background:var(--b);color:#fff;border:none" onclick="moveTo('${p.id}','B')">→ B</button>
+      </div>
+    </div>`).join('') : '<div class="muted">Tous les joueurs sont assignés.</div>';
+  renderMatchups();
+  if(animIds.size) setTimeout(() => { animIds = new Set(); }, 800);
+}
+
+/* ---------- match ---------- */
+/* ---------- Séances (base) ---------- */
+let seances = [];          // séances de la ligue
+let currentSeance = null;  // séance choisie
+let finishedMatches = [];  // matchs terminés de la ligue
+const nameOf = id => (pById(id) && pById(id).name) || 'Joueur retiré';
+const seanceLabel = s => (s.nom ? s.nom + ' · ' : '') + new Date(s.date_seance + 'T12:00:00').toLocaleDateString('fr-CA', {dateStyle:'medium'});
+const seanceKey = () => 'flair-play-seance-' + (currentLeague ? currentLeague.id : '');
+async function loadSeances(){
+  const { data, error } = await sb.from('seances').select('id,nom,date_seance,created_at,capacite,debut,date_limite,equipes')
+    .eq('league_id', currentLeague.id).order('date_seance', {ascending:false}).order('created_at', {ascending:false});
+  if(error){ say('seance-msg', 'Erreur : ' + error.message, false); return; }
+  seances = data || [];
+  let pick = null;
+  try{ pick = localStorage.getItem(seanceKey()); }catch(e){}
+  currentSeance = seances.find(s => s.id === pick) || seances[0] || null;
+  renderSeanceSelect();
+}
+function renderSeanceSelect(){
+  $('seance-select').innerHTML = seances.length
+    ? seances.map(s => `<option value="${s.id}" ${currentSeance && s.id===currentSeance.id ? 'selected' : ''}>${esc(seanceLabel(s))}</option>`).join('')
+    : '<option value="">Aucune séance</option>';
+}
+window.selectSeance = async id => {
+  currentSeance = seances.find(s => s.id === id) || null;
+  fillSeanceSettings();
+  loadTeamsFromSeance();
+  try{ if(currentSeance) localStorage.setItem(seanceKey(), currentSeance.id); }catch(e){}
+  await loadSeancePresences();
+  await loadCurrentMatch();
+  renderPresences(); renderTeams(); renderMatch();
+};
+window.createSeance = async () => {
+  if(!isStaff()) return;
+  const nom = $('seance-name').value.trim() || null;
+  const debut = isoOf($('seance-debut').value);
+  const limite = isoOf($('seance-limite').value) || limiteParDefaut(debut);
+  const capacite = parseInt($('seance-cap').value, 10) || 22;
+  const { data, error } = await sb.from('seances')
+    .insert({ league_id: currentLeague.id, nom, debut, date_limite: limite, capacite,
+      date_seance: new Date(debut || Date.now()).toLocaleDateString('en-CA') })
+    .select('id').single();
+  if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
+  $('seance-name').value = ''; $('seance-debut').value = ''; $('seance-limite').value = '';
+  await loadSeances();
+  await selectSeance(data.id);
+  say('seance-msg', 'Séance créée.', true);
+};
+async function loadSeancePresences(){
+  S.presence = {}; S.presRow = {};
+  if(S.myId === undefined){
+    const { data: me } = await sb.from('players').select('id').eq('user_id', currentUser.id).maybeSingle();
+    S.myId = me?.id || null;
+  }
+  if(!currentSeance) return;
+  const { data, error } = await sb.from('presences').select('player_id,present,reponse,repondu_at,place').eq('seance_id', currentSeance.id);
+  if(error) return say('seance-msg', 'Erreur présences : ' + error.message, false);
+  (data || []).forEach(r => { S.presence[r.player_id] = r.present; S.presRow[r.player_id] = r; });
+}
+
+/* ---------- Match en cours (base) ---------- */
+function eventFromRow(ev){
+  return { id: ev.id, team: ev.team, scorerId: ev.scorer_id, assistIds: ev.assist_ids || [],
+    scorer: nameOf(ev.scorer_id), assists: (ev.assist_ids || []).map(nameOf),
+    time: new Date(ev.created_at).toLocaleTimeString('fr-CA', {hour:'2-digit', minute:'2-digit'}) };
+}
+async function loadCurrentMatch(){
+  S.matchId = null; S.score = {A:0, B:0}; S.events = [];
+  if(!currentSeance) return;
+  const { data, error } = await sb.from('matches')
+    .select('id,team_a,team_b,score_a,score_b,played_at,match_events(id,team,scorer_id,assist_ids,created_at)')
+    .eq('league_id', currentLeague.id).eq('seance_id', currentSeance.id).eq('status', 'en_cours')
+    .order('played_at', {ascending:false}).limit(1);
+  if(error) return say('seance-msg', 'Erreur match : ' + error.message, false);
+  const m = data && data[0];
+  if(!m) return;
+  S.matchId = m.id;
+  S.names = {A: m.team_a, B: m.team_b};
+  S.score = {A: m.score_a, B: m.score_b};
+  S.events = (m.match_events || []).slice()
+    .sort((a,b) => new Date(a.created_at) - new Date(b.created_at))
+    .map(eventFromRow);
+}
+// Crée le match en cours au premier but de la séance
+async function ensureMatch(){
+  if(S.matchId) return true;
+  if(!currentSeance){ alert('Crée ou choisis une séance dans l’onglet Présences avant de commencer un match.'); return false; }
+  const id = newUuid();
+  const rosters = { A: S.A.map(e => e.id), B: S.B.map(e => e.id) };
+  const { error } = await sb.from('matches').insert({
+    id, league_id: currentLeague.id, seance_id: currentSeance.id,
+    team_a: S.names.A, team_b: S.names.B, score_a: 0, score_b: 0, status: 'en_cours', rosters
+  });
+  if(error){ alert('Erreur : ' + error.message); return false; }
+  S.matchId = id;
+  return true;
+}
+window.finishMatch = async () => {
+  if(finishArmed === null){
+    // 1er clic : demande confirmation (sans fenêtre native)
+    finishArmed = setTimeout(() => { finishArmed = null; renderMatch(); }, 4000);
+    renderMatch(); return;
+  }
+  clearTimeout(finishArmed); finishArmed = null;
+  if(!S.matchId){ renderMatch(); return; }
+  if(!S.events.length){
+    // aucun but : on ne garde pas de match vide
+    await sb.from('matches').delete().eq('id', S.matchId);
+  } else {
+    const rosters = { A: S.A.map(e => e.id), B: S.B.map(e => e.id) };
+    const { error } = await sb.from('matches').update({
+      status: 'termine', team_a: S.names.A, team_b: S.names.B,
+      score_a: S.score.A, score_b: S.score.B, rosters
+    }).eq('id', S.matchId);
+    if(error){ alert('Erreur : ' + error.message); return; }
+  }
+  S.matchId = null; S.score = {A:0, B:0}; S.events = []; pending = null;
+  await loadFinishedMatches();
+  renderMatch();
+};
+async function loadFinishedMatches(){
+  if(!currentLeague) return;
+  const { data, error } = await sb.from('matches')
+    .select('id,played_at,team_a,team_b,score_a,score_b,rosters,match_events(team,scorer_id,assist_ids)')
+    .eq('league_id', currentLeague.id).eq('status', 'termine').order('played_at', {ascending:false});
+  if(error){ $('stats-sub').textContent = 'Erreur : ' + error.message; return; }
+  finishedMatches = data || [];
+}
+function renderStats(){
+  const st = {};
+  const get = id => (st[id] ||= {name: nameOf(id), mj:0, b:0, p:0});
+  finishedMatches.forEach(m => {
+    const r = m.rosters || {};
+    new Set([...(r.A||[]), ...(r.B||[])]).forEach(id => get(id).mj++);
+    (m.match_events || []).forEach(ev => {
+      if(ev.scorer_id) get(ev.scorer_id).b++;
+      (ev.assist_ids || []).forEach(id => get(id).p++);
+    });
+  });
+  const rows = Object.values(st).sort((x,y) => ((y.b+y.p)-(x.b+x.p)) || (y.b-x.b) || x.name.localeCompare(y.name,'fr'));
+  $('stats-sub').textContent = finishedMatches.length
+    ? finishedMatches.length + ' match(s) terminé(s) · Pts = buts + passes'
+    : 'Aucun match terminé pour l’instant.';
+  $('stats-table').innerHTML = rows.length ? `
+    <div class="st-row st-head"><span>#</span><span>Joueur</span><span>MJ</span><span>B</span><span>P</span><span>Pts</span></div>
+    ${rows.map((r,i) => `<div class="st-row"><span class="muted">${i+1}</span><span class="st-name">${esc(r.name)}</span><span>${r.mj}</span><span>${r.b}</span><span>${r.p}</span><b>${r.b+r.p}</b></div>`).join('')}`
+    : '<div class="muted">Les statistiques apparaîtront après le premier match terminé.</div>';
+}
+function renderHistory(){
+  const m = finishedMatches;
+  $('history').innerHTML = m.length ? m.map(x => {
+    const d = new Date(x.played_at).toLocaleString('fr-CA', {dateStyle:'medium', timeStyle:'short'});
+    const ev = x.match_events || [];
+    return `<div class="log"><b>${esc(x.team_a)} ${x.score_a} – ${x.score_b} ${esc(x.team_b)}</b>
+      <span class="muted"> · ${d}</span>
+      ${ev.length ? `<div class="muted" style="font-size:13px;margin-top:4px">${ev.map(e => `${esc(e.team==='A' ? x.team_a : x.team_b)} : ${esc(nameOf(e.scorer_id))}${(e.assist_ids||[]).length ? ' (passe : ' + e.assist_ids.map(id => esc(nameOf(id))).join(', ') + ')' : ''}`).join('<br>')}</div>` : ''}
+    </div>`;
+  }).join('') : '<div class="muted">Aucun match terminé.</div>';
+}
+document.getElementById('finish-match').addEventListener('click', finishMatch);
+function renderMatch(){
+  const canEdit = isStaff() && !!currentSeance;
+  document.querySelectorAll('[data-goal], #undo, #reset-score, #finish-match').forEach(b => { b.disabled = !canEdit; });
+  $('match-seance').textContent = currentSeance ? 'Séance : ' + seanceLabel(currentSeance) : 'Aucune séance. Crée-en une dans l’onglet Présences pour commencer un match.';
+  $('finish-match').textContent = finishArmed !== null ? 'Confirmer : terminer le match' : 'Terminer le match';
+  renderHistory();
+  $('sc-nameA').textContent = S.names.A; $('sc-nameB').textContent = S.names.B;
+  $('sc-A').textContent = S.score.A; $('sc-B').textContent = S.score.B;
+  $('lbl-A').textContent = S.names.A; $('lbl-B').textContent = S.names.B;
+
+  if(pending){
+    const ps = sortEntries(S[pending.team]).map(e=>pById(e.id));
+    $('picker').innerHTML = `
+      <div class="card picker">
+        <h3>But pour ${esc(S.names[pending.team])}</h3>
+        ${pending.scorer===null ? `
+          <div class="muted">1. Qui a marqué ?</div>
+          <div>${ps.map(p=>`<span class="chip" onclick="pickScorer('${p.id}')">${esc(p.name)}</span>`).join('')}</div>
+        ` : `
+          <div class="muted">Buteur : <b style="color:var(--text)">${esc(pById(pending.scorer).name)}</b></div>
+          <div class="muted" style="margin-top:8px">2. Passeurs (0 à 2)</div>
+          <div>${ps.filter(p=>p.id!==pending.scorer).map(p=>`
+            <span class="chip ${pending.assists.includes(p.id)?'on':''}" onclick="toggleAssist('${p.id}')">${esc(p.name)}</span>`).join('')}</div>
+          <div class="row" style="margin-top:12px;justify-content:space-between">
+            <button class="btn ghost" onclick="cancelPick()">Annuler</button>
+            <button class="btn" onclick="confirmGoal()">Confirmer le but</button>
+          </div>`}
+      </div>`;
+  } else { $('picker').innerHTML = ''; }
+
+  $('log').innerHTML = S.events.length ? [...S.events].reverse().map(e=>`
+    <div class="log"><b style="color:${e.team==='A'?'var(--a)':'var(--b)'}">${esc(S.names[e.team])}</b> — but de ${esc(e.scorer)}
+    ${e.assists.length ? ' (passe : '+e.assists.map(esc).join(', ')+')' : ' (sans passe)'}
+    <span class="muted"> · ${esc(e.time)}</span></div>`).join('')
+    : '<div class="muted">Aucun but pour l\'instant.</div>';
+}
+document.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => {
+  const t = b.dataset.goal;
+  if(!S[t].length){ alert('Aucun joueur dans cette équipe. Génère les équipes d\'abord.'); return; }
+  pending = {team:t, scorer:null, assists:[]};
+  renderMatch();
+  $('picker').scrollIntoView({behavior:'smooth',block:'center'});
+});
+window.pickScorer = id => { pending.scorer = id; renderMatch(); };
+window.toggleAssist = id => {
+  const i = pending.assists.indexOf(id);
+  if(i>=0) pending.assists.splice(i,1);
+  else if(pending.assists.length<2) pending.assists.push(id);
+  else { alert('Maximum 2 passeurs.'); return; }
+  renderMatch();
+};
+window.cancelPick = () => { pending=null; renderMatch(); };
+window.confirmGoal = async () => {
+  const team = pending.team;
+  if(!(await ensureMatch())) return;
+  const scorer = pending.scorer, assists = [...pending.assists];
+  const evId = newUuid();
+  const { error } = await sb.from('match_events').insert({ id: evId, match_id: S.matchId, team, scorer_id: scorer, assist_ids: assists });
+  if(error) return alert('Erreur : ' + error.message);
+  const score = {...S.score, [team]: S.score[team] + 1};
+  const { error: e2 } = await sb.from('matches').update({ score_a: score.A, score_b: score.B }).eq('id', S.matchId);
+  if(e2) return alert('Erreur : ' + e2.message);
+  S.score = score;
+  S.events.push({ id: evId, team, scorerId: scorer, assistIds: assists, scorer: nameOf(scorer), assists: assists.map(nameOf),
+    time: new Date().toLocaleTimeString('fr-CA', {hour:'2-digit', minute:'2-digit'}) });
+  pending = null; renderMatch();
+};
+$('undo').onclick = async () => {
+  const e = S.events[S.events.length - 1]; if(!e) return;
+  const { error } = await sb.from('match_events').delete().eq('id', e.id);
+  if(error) return alert('Erreur : ' + error.message);
+  const score = {...S.score, [e.team]: Math.max(0, S.score[e.team] - 1)};
+  await sb.from('matches').update({ score_a: score.A, score_b: score.B }).eq('id', S.matchId);
+  S.events.pop(); S.score = score;
+  renderMatch();
+};
+$('reset-score').onclick = async () => {
+  if(S.matchId){
+    const { error } = await sb.from('matches').delete().eq('id', S.matchId);
+    if(error) return alert('Erreur : ' + error.message);
+  }
+  S.matchId = null; S.score = {A:0, B:0}; S.events = []; pending = null;
+  renderMatch();
+};
+
+/* ---------- sauvegarde ---------- */
+// Sauvegarde complète de la ligue ouverte (lue dans la base)
+async function buildBackup(){
+  const lid = currentLeague.id;
+  const q = r => { if(r.error) throw new Error(r.error.message); return r.data; };
+  const league = q(await sb.from('leagues').select('name,cible,calibre_min,calibre_max,description,logo').eq('id', lid).single());
+  const lps = q(await sb.from('league_players').select('player_id,statut,ratings,forces,faiblesses,players(name,sexe)').eq('league_id', lid));
+  const seances = q(await sb.from('seances').select('id,nom,date_seance').eq('league_id', lid));
+  const sIds = seances.map(x => x.id);
+  const presences = sIds.length ? q(await sb.from('presences').select('seance_id,player_id,present').in('seance_id', sIds)) : [];
+  const matches = q(await sb.from('matches')
+    .select('id,seance_id,status,team_a,team_b,score_a,score_b,played_at,rosters,match_events(id,team,scorer_id,assist_ids,created_at)')
+    .eq('league_id', lid));
+  // Joueurs : ceux de la ligue, plus ceux qui ont des buts ou des matchs (même retirés de la ligue)
+  const players = new Map();
+  lps.forEach(r => players.set(r.player_id, { id: r.player_id, name: r.players?.name, sexe: r.players?.sexe,
+    inLeague: true, statut: r.statut, ratings: r.ratings || {}, forces: r.forces || [], faiblesses: r.faiblesses || [] }));
+  const refIds = new Set();
+  matches.forEach(m => {
+    Object.values(m.rosters || {}).flat().forEach(id => refIds.add(id));
+    m.match_events.forEach(ev => { if(ev.scorer_id) refIds.add(ev.scorer_id); (ev.assist_ids || []).forEach(id => refIds.add(id)); });
+  });
+  const missing = [...refIds].filter(id => !players.has(id));
+  if(missing.length){
+    const { data: found } = await sb.from('players').select('id,name,sexe').in('id', missing);
+    (found || []).forEach(p => players.set(p.id, { id: p.id, name: p.name, sexe: p.sexe, inLeague: false, ratings: {}, forces: [], faiblesses: [] }));
+    missing.filter(id => !players.has(id)).forEach(id => players.set(id, { id, name: 'Joueur retiré', sexe: null, inLeague: false, ratings: {}, forces: [], faiblesses: [] }));
+  }
+  return { app: APP_NAME, version: 2, exportedAt: new Date().toISOString(), league,
+    players: [...players.values()], seances, presences,
+    matches: matches.map(({ match_events, ...m }) => ({ ...m, events: match_events })) };
+}
+async function insertChunks(table, rows, opts){
+  for(let i = 0; i < rows.length; i += 200){
+    const part = rows.slice(i, i + 200);
+    const { error } = opts ? await sb.from(table).upsert(part, opts) : await sb.from(table).insert(part);
+    if(error) throw new Error(table + ' : ' + error.message);
+  }
+}
+// Restaure une sauvegarde complète dans une NOUVELLE ligue (rien n'est écrasé)
+async function restoreBackup(d){
+  const L = d.league;
+  const { data: nl, error } = await sb.from('leagues').insert({
+    name: L.name + ' (restaurée)', cible: L.cible, calibre_min: L.calibre_min, calibre_max: L.calibre_max,
+    description: L.description || null, logo: L.logo || null
+  }).select('id').single();
+  if(error) throw error;
+  const lid = nl.id;
+  await insertChunks('players', d.players.map(p => ({ id: p.id, name: p.name || 'Joueur', sexe: p.sexe || null,
+    ratings: p.ratings || {}, forces: p.forces || [], faiblesses: p.faiblesses || [] })), { onConflict: 'id', ignoreDuplicates: true });
+  await insertChunks('league_players', d.players.filter(p => p.inLeague).map(p => ({ league_id: lid, player_id: p.id,
+    statut: p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier', ratings: p.ratings || {}, forces: p.forces || [], faiblesses: p.faiblesses || [] })));
+  const sMap = {};
+  const seanceRows = d.seances.map(x => { const id = newUuid(); sMap[x.id] = id; return { id, league_id: lid, nom: x.nom || null, date_seance: x.date_seance }; });
+  await insertChunks('seances', seanceRows);
+  await insertChunks('presences', d.presences.filter(x => sMap[x.seance_id]).map(x => ({ seance_id: sMap[x.seance_id], player_id: x.player_id, present: !!x.present })));
+  const mMap = {};
+  const matchRows = d.matches.map(m => { const id = newUuid(); mMap[m.id] = id; return { id, league_id: lid, seance_id: sMap[m.seance_id] || null,
+    status: m.status === 'en_cours' ? 'en_cours' : 'termine', team_a: m.team_a, team_b: m.team_b, score_a: m.score_a || 0, score_b: m.score_b || 0,
+    played_at: m.played_at, rosters: m.rosters || {A:[], B:[]} }; });
+  await insertChunks('matches', matchRows);
+  const evRows = [];
+  d.matches.forEach(m => (m.events || []).forEach(ev => evRows.push({ id: newUuid(), match_id: mMap[m.id], team: ev.team,
+    scorer_id: ev.scorer_id || null, assist_ids: ev.assist_ids || [], created_at: ev.created_at })));
+  await insertChunks('match_events', evRows);
+  return lid;
+}
+window.exportBackup = async () => {
+  if(!isAdmin()) return;
+  $('sauv-msg').textContent = 'Préparation de la sauvegarde…';
+  try{
+    const data = await buildBackup();
+    const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = APP_SLUG + '-' + (currentLeague.name || 'ligue').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase() + '-' + new Date().toISOString().slice(0,10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    $('sauv-msg').textContent = 'Sauvegarde téléchargée.';
+  }catch(err){ $('sauv-msg').textContent = 'Erreur : ' + err.message; }
+};
+$('btn-export').onclick = () => exportBackup();
+// Export des joueurs seulement (format lisible par « Importer un fichier » dans une autre ligue)
+window.exportPlayers = () => {
+  if(!isAdmin()) return;
+  const data = { app: APP_NAME, version: 1, exportedAt: new Date().toISOString(),
+    players: S.players.map(p => ({ name: p.name, sexe: p.sexe || null, statut: statutOf(p), ratings: p.ratings, forces: p.forces, faiblesses: p.faiblesses })) };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = APP_SLUG + '-joueurs-' + (currentLeague.name || 'ligue').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase() + '-' + new Date().toISOString().slice(0,10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $('sauv-msg').textContent = 'Liste des joueurs téléchargée (' + S.players.length + ' joueur(s)).';
+};
+$('btn-export-players').onclick = () => exportPlayers();
+$('btn-import').onclick = () => $('imp-file').click();
+$('imp-file').onchange = e => {
+  const file = e.target.files[0]; if(!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    let d = null;
+    try{ d = JSON.parse(reader.result); }catch(err){ d = null; }
+    e.target.value = '';
+    if(!d){ alert('Ce fichier n\'est pas une sauvegarde ' + APP_NAME + ' valide.'); return; }
+    if(d.version === 2 && d.league){
+      if(!isSuperAdmin){ alert('La restauration complète est réservée au super admin. Tu peux importer un fichier de joueurs dans une ligue dont tu es admin.'); return; }
+      if(!confirm('Restaurer cette sauvegarde dans une nouvelle ligue ? Rien de l\'existant ne sera modifié.')) return;
+      try{
+        const lid = await restoreBackup(d);
+        await loadMyLeagues();
+        alert('Sauvegarde restaurée dans « ' + d.league.name + ' (restaurée) ».');
+        openLeague(lid);
+      }catch(err){ alert('Restauration impossible : ' + err.message); }
+      return;
+    }
+    // Ancien format (joueurs seulement) : ajoutés à la ligue ouverte
+    try{
+      if(!Array.isArray(d.players)) throw new Error('format');
+      if(!isAdmin()) throw new Error('admin');
+      $('sauv-msg').textContent = 'Import en cours…';
+      let added = 0, skipped = 0;
+      const existing = new Set(S.players.map(p => p.name.trim().toLowerCase()));
+      for(const raw of d.players){
+        const p = normalizePlayer(raw);
+        if(existing.has(p.name.trim().toLowerCase())){ skipped++; continue; }
+        const pid = newUuid();
+        const { error: e1 } = await sb.from('players').insert({ id: pid, name: p.name, sexe: p.sexe, ratings: p.ratings, forces: p.forces, faiblesses: p.faiblesses });
+        if(e1) throw e1;
+        const { error: e2 } = await sb.from('league_players').insert({ league_id: currentLeague.id, player_id: pid, statut: p.statut, ratings: p.ratings, forces: p.forces, faiblesses: p.faiblesses });
+        if(e2) throw e2;
+        existing.add(p.name.trim().toLowerCase()); added++;
+      }
+      await loadLeaguePlayers(); resetForm(); renderPlayers(); renderTeams();
+      $('sauv-msg').textContent = 'Import réussi : ' + added + ' joueur(s) ajouté(s)' + (skipped ? ', ' + skipped + ' ignoré(s) (déjà présents)' : '') + '.';
+    }catch(err){
+      $('sauv-msg').textContent = err.message === 'admin' ? 'Seul un admin de la ligue peut importer des joueurs.'
+        : 'Import impossible : ce fichier n\'est pas une sauvegarde ' + APP_NAME + ' valide, ou une erreur est survenue.';
+    }
+  };
+  reader.readAsText(file);
+};
+
+/* ---------- ligues ---------- */
+const LIGUES_KEY = 'flair-play-ligues';
+let currentLeague = null;
+let delLeagueArm = null;
+let pendingLogo = null;   // logo choisi dans le formulaire (data URL, redimensionné)
+let DEFAULT_LOGO = '';    // logo SVG par défaut de la carte de ligue
+function readLogo(file){
+  const r = new FileReader();
+  r.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const s = 160, c = document.createElement('canvas');
+      c.width = s; c.height = s;
+      const k = Math.max(s/img.width, s/img.height), w = img.width*k, h = img.height*k;
+      c.getContext('2d').drawImage(img, (s-w)/2, (s-h)/2, w, h);
+      pendingLogo = c.toDataURL('image/png');
+      $('c-logo-prev').src = pendingLogo; $('c-logo-prev').style.display = 'block';
+    };
+    img.src = r.result;
+  };
+  r.readAsDataURL(file);
+}
+function freshState(){ return {players:[], traits:[], A:[], B:[], names:{A:'Équipe A',B:'Équipe B'}, events:[], score:{A:0,B:0}, presence:{}, matches:[]}; }
+function loadLigues(){ try{ return JSON.parse(localStorage.getItem(LIGUES_KEY)) || []; }catch(e){ return []; } }
+function saveLigues(a){ try{ localStorage.setItem(LIGUES_KEY, JSON.stringify(a)); }catch(e){} }
+/* ---------- Supabase : connexion, invitations, ligues ---------- */
+const SUPA_URL = 'https://ifzsicsncdjfbsrshxef.supabase.co';
+const SUPA_KEY = 'sb_publishable_gZte0IzcCGo3BZ4rq1yltw_byuX7BxO';
+let sb = null;
+let currentUser = null;
+let isSuperAdmin = false;   // l'import (restauration) est réservé au super admin
+let inviteToken = new URLSearchParams(location.search).get('invite');
+let leagueCache = [];
+let badgeTimer = null;
+let editingLeagueId = null;     // id de la ligue en cours de modification, sinon null
+let editingFromLeague = false;
+const say = (id, text, ok) => { const el = $(id); el.textContent = text; el.className = 'msg ' + (ok ? 'msg-ok' : 'msg-err'); };
+function showView(v){ ['view-auth','view-home','view-league','view-roadmap'].forEach(id => $(id).classList.toggle('hidden', id!=='view-'+v)); }
+function showOnlyCard(id){ ['auth-card','reset-card','org-card','join-card','wait-card'].forEach(x => $(x).classList.toggle('hidden', x!==id)); }
+function clearInviteUrl(){ try{ history.replaceState(null, '', location.pathname); }catch(e){} }
+
+async function boot(){
+  if(!window.supabase){ showView('auth'); showOnlyCard('auth-card'); say('auth-msg', 'La bibliothèque Supabase ne s’est pas chargée. Vérifie ta connexion internet, puis recharge la page.', false); return; }
+  sb = window.supabase.createClient(SUPA_URL, SUPA_KEY);
+  // Retour depuis le courriel de réinitialisation : choisir un nouveau mot de passe
+  if(location.hash.includes('type=recovery')){
+    const { data: rs } = await sb.auth.getSession();
+    if(rs.session){ showView('auth'); showOnlyCard('reset-card'); return; }
+  }
+  const { data } = await sb.auth.getSession();
+  if(data.session){ currentUser = data.session.user; return afterLogin(); }
+  showAuth();
+}
+window.forgotPassword = async () => {
+  const email = $('a-email').value.trim();
+  if(!email) return say('auth-msg', 'Écris ton courriel dans la case ci-dessus, puis clique à nouveau sur « Mot de passe oublié ».', false);
+  const redirectTo = location.origin + location.pathname;
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+  if(error) return say('auth-msg', 'Erreur : ' + error.message, false);
+  say('auth-msg', 'Si un compte existe pour ce courriel, un lien de réinitialisation vient d’être envoyé. Vérifie aussi tes pourriels.', true);
+};
+window.setNewPassword = async () => {
+  const pass = $('r-pass').value;
+  if(pass.length < 8) return say('r-msg', 'Le mot de passe doit contenir au moins 8 caractères.', false);
+  const { error } = await sb.auth.updateUser({ password: pass });
+  if(error) return say('r-msg', 'Erreur : ' + error.message, false);
+  $('r-pass').value = '';
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  const { data } = await sb.auth.getSession();
+  currentUser = data.session?.user || null;
+  showOnlyCard('auth-card');
+  afterLogin();
+};
+
+function showAuth(){
+  showView('auth'); showOnlyCard('auth-card');
+  $('btn-signup').classList.add('hidden');
+  $('inv-banner').textContent = '';
+  if(inviteToken) loadInviteBanner();
+}
+async function loadInviteBanner(){
+  const { data, error } = await sb.rpc('get_invitation', { p_token: inviteToken });
+  const inv = data && data[0];
+  if(error || !inv){ $('inv-banner').textContent = 'Ce lien d’invitation est introuvable.'; return; }
+  if(!inv.valid){ $('inv-banner').textContent = 'Ce lien d’invitation n’est plus valide (expiré ou désactivé).'; return; }
+  $('inv-banner').textContent = inv.kind === 'organisateur'
+    ? 'Tu as été invité à devenir organisateur. Crée ton compte, ou connecte-toi si tu en as déjà un, pour accepter.'
+    : `Tu as été invité à rejoindre la ligue « ${inv.league_name} ». Crée ton compte pour continuer.`;
+  $('btn-signup').classList.remove('hidden');
+}
+
+async function signIn(){
+  say('auth-msg', 'Connexion en cours…', true);
+  const { error } = await sb.auth.signInWithPassword({ email: $('a-email').value.trim(), password: $('a-pass').value });
+  if(error) return say('auth-msg', 'Erreur : ' + error.message, false);
+  $('a-pass').value = '';
+  const { data } = await sb.auth.getSession();
+  currentUser = data.session?.user || null;
+  afterLogin();
+}
+async function signUp(){
+  if(!inviteToken) return say('auth-msg', 'Un compte se crée seulement avec une invitation.', false);
+  const email = $('a-email').value.trim(), password = $('a-pass').value;
+  if(password.length < 8) return say('auth-msg', 'Le mot de passe doit contenir au moins 8 caractères.', false);
+  say('auth-msg', 'Création du compte…', true);
+  const { data, error } = await sb.auth.signUp({ email, password });
+  if(error) return say('auth-msg', 'Erreur : ' + error.message, false);
+  if(!data.session) return say('auth-msg', 'Compte créé. Confirme-le par courriel, puis connecte-toi avec le même lien.', true);
+  $('a-pass').value = '';
+  currentUser = data.session.user;
+  afterLogin();
+}
+window.signOut = async () => {
+  await sb.auth.signOut();
+  currentUser = null; myName = null; renderWho(); leagueCache = []; currentLeague = null;
+  showAuth();
+};
+
+let myName = null;   // nom de la fiche de la personne connectée (sinon on affiche le courriel)
+let myQuota = null;  // rôle, quota et ligues créées par la personne connectée
+function renderWho(){
+  const mail = currentUser?.email || '';
+  document.querySelectorAll('[data-who]').forEach(el => {
+    el.innerHTML = (myName || mail) ? `Bonjour, <b>${esc(myName || mail)}</b>` : '';
+  });
+}
+async function loadProfile(){
+  const { data } = await sb.from('profiles').select('role').eq('id', currentUser.id).maybeSingle();
+  isSuperAdmin = data?.role === 'super_admin';
+  $('home-restore').classList.toggle('hidden', !isSuperAdmin);
+  const { data: me } = await sb.from('players').select('name').eq('user_id', currentUser.id).maybeSingle();
+  myName = me?.name || null;
+  renderWho();
+  await loadQuota();
+}
+async function loadQuota(){
+  const { data } = await sb.rpc('mon_quota');
+  myQuota = data?.[0] || null;
+  renderQuota();
+}
+function canCreateLeague(){
+  return isSuperAdmin || (!!myQuota && myQuota.role === 'organisateur' && myQuota.utilisees < myQuota.max_ligues);
+}
+function renderQuota(){
+  $('btn-new-league').classList.toggle('hidden', !canCreateLeague());
+  $('btn-invit-admin').classList.toggle('hidden', !isSuperAdmin);
+  $('home-quota').textContent = (!isSuperAdmin && myQuota && myQuota.role === 'organisateur')
+    ? `Ligues créées : ${myQuota.utilisees} / ${myQuota.max_ligues}` : '';
+}
+async function afterLogin(){
+  if(!currentUser) return showAuth();
+  await loadProfile();
+  if(inviteToken && await handleInvite()) return;
+  // Lien direct : #ligue=ID&onglet=presences
+  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if(h.get('ligue')){
+    await openLeague(h.get('ligue'));
+    if(currentLeague && h.get('onglet')) showTab(h.get('onglet'));
+    return;
+  }
+  showHome();
+}
+// Met l'adresse à jour pour garder la ligue et l'onglet courants (utile en favori)
+function setDeepLink(tab){
+  if(!currentLeague) return;
+  try{ history.replaceState(null, '', location.pathname + location.search + '#ligue=' + currentLeague.id + '&onglet=' + tab); }catch(e){}
+}
+async function handleInvite(){
+  const { data, error } = await sb.rpc('get_invitation', { p_token: inviteToken });
+  const inv = data && data[0];
+  if(error || !inv || !inv.valid){ inviteToken = null; clearInviteUrl(); return false; }
+  showView('auth');
+  if(inv.kind === 'organisateur'){ $('org-fields').classList.toggle('hidden', inv.has_fiche); showOnlyCard('org-card'); return true; }
+  $('join-title').textContent = `Rejoindre « ${inv.league_name} »`;
+  $('j-fiche').classList.toggle('hidden', inv.has_fiche);
+  $('j-ratings').classList.toggle('hidden', inv.has_fiche);
+  $('j-contact').classList.toggle('hidden', inv.has_fiche);
+  showOnlyCard('join-card');
+  return true;
+}
+window.acceptOrganisateur = async () => {
+  const { error } = await sb.rpc('accept_invitation', { p_token: inviteToken });
+  if(error) return say('org-msg', 'Erreur : ' + error.message, false);
+  const name = $('org-name').value.trim();
+  inviteToken = null; clearInviteUrl();
+  await loadProfile();
+  if(name){
+    const { error: e2 } = await sb.from('players').insert({ user_id: currentUser.id, name, sexe: $('org-sexe').value, ratings: {}, forces: [], faiblesses: [] });
+    if(e2){ console.warn('Fiche non créée', e2); return showHome(); }
+    // La fiche exige au moins une position : on y envoie tout de suite
+    await showMyFiche();
+    return say('mf-msg', 'Ta fiche est créée. Coche au moins une position pour la terminer.', false);
+  }
+  showHome();
+};
+/* ---------- Toutes les ligues (super admin) ---------- */
+async function loadAllLeagues(){
+  const box = $('all-leagues');
+  if(!isSuperAdmin){ box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  const { data, error } = await sb.rpc('toutes_les_ligues');
+  if(error){ box.innerHTML = `<div class="card warn">Erreur : ${esc(error.message)}</div>`; return; }
+  const mine = currentUser?.id;
+  const autres = (data || []).filter(l => l.cree_par !== mine);
+  box.innerHTML = `<h3 class="rm-title" style="margin:16px 0 8px;font-size:17px">Ligues créées par les admins</h3>` + (autres.length
+    ? autres.map(l => `
+      <div class="card">
+        <div class="lg-name" style="font-size:18px">${esc(l.nom)}</div>
+        <div class="muted" style="margin:6px 0">Niveau cible <b style="color:var(--text)">${esc(l.cible)}</b> · ${l.nb_joueurs} joueur(s) · créée le ${new Date(l.cree_le).toLocaleDateString('fr-CA')}</div>
+        <div class="muted" style="font-size:14px">Admin : <b style="color:var(--text)">${esc(l.courriel || 'inconnu')}</b></div>
+        <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="openLeague('${l.id}')">Ouvrir</button></div>
+      </div>`).join('')
+    : '<div class="card muted">Aucune ligue créée par un autre admin pour l’instant.</div>');
+}
+/* ---------- Invitations admin (super admin) ---------- */
+window.showHomeInvit = async () => {
+  if(!isSuperAdmin) return;
+  showView('home');
+  $('home-list').classList.add('hidden'); $('home-create').classList.add('hidden'); $('home-fiche').classList.add('hidden');
+  $('home-invit').classList.remove('hidden');
+  loadAdminInvites(); loadAdmins();
+};
+window.createAdminInvite = async () => {
+  const max = parseInt($('inv-quota').value, 10);
+  if(!(max >= 0)) return say('inv-msg', 'Nombre de ligues invalide.', false);
+  const { error } = await sb.from('invitations').insert({ kind: 'organisateur', invited_by: currentUser.id, max_ligues: max });
+  if(error) return say('inv-msg', 'Erreur : ' + error.message, false);
+  say('inv-msg', 'Lien créé. Envoie-le à la personne.', true);
+  loadAdminInvites();
+};
+async function loadAdminInvites(){
+  const { data, error } = await sb.from('invitations').select('id,token,expires_at,revoked,used_at,max_ligues')
+    .eq('kind', 'organisateur').order('expires_at', { ascending: false });
+  if(error) return say('inv-msg', 'Erreur : ' + error.message, false);
+  $('inv-list').innerHTML = data.length ? data.map(i => {
+    const etat = i.used_at ? 'Utilisé' : i.revoked ? 'Désactivé' : new Date(i.expires_at) < new Date() ? 'Expiré' : 'Actif';
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)">
+      <span class="muted">${etat} · ${i.max_ligues} ligue(s) · expire ${new Date(i.expires_at).toLocaleDateString('fr-CA')}</span>
+      <span class="row" style="margin:0">${etat === 'Actif' ? `<button class="small" onclick="copyAdminInvite('${i.token}')">Copier</button><button class="small btn-del" onclick="revokeAdminInvite('${i.id}')">Désactiver</button>` : ''}</span>
+    </div>`;
+  }).join('') : '<div class="muted">Aucun lien pour l’instant.</div>';
+}
+window.copyAdminInvite = async token => {
+  const link = `${location.origin}${location.pathname}?invite=${token}`;
+  try{ await navigator.clipboard.writeText(link); say('inv-msg', 'Lien copié.', true); }
+  catch(e){ say('inv-msg', 'Copie impossible. Lien : ' + link, false); }
+};
+window.revokeAdminInvite = async id => {
+  const { error } = await sb.from('invitations').update({ revoked: true }).eq('id', id);
+  if(error) return say('inv-msg', 'Erreur : ' + error.message, false);
+  loadAdminInvites();
+};
+async function loadAdmins(){
+  const { data, error } = await sb.rpc('liste_admins');
+  if(error) return say('admin-msg', 'Erreur : ' + error.message, false);
+  $('admin-list').innerHTML = data.length ? data.map(a => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)">
+      <span><b>${esc(a.courriel)}</b> <span class="muted">· ${a.utilisees} ligue(s) créée(s)</span></span>
+      <span class="row" style="margin:0;gap:6px"><input id="q-${a.id}" type="number" min="0" value="${a.max_ligues}" style="width:80px"><button class="small" onclick="saveQuota('${a.id}')">Enregistrer</button></span>
+    </div>`).join('') : '<div class="muted">Aucun admin pour l’instant.</div>';
+}
+window.saveQuota = async id => {
+  const v = parseInt($('q-' + id).value, 10);
+  if(!(v >= 0)) return say('admin-msg', 'Quota invalide.', false);
+  const { error } = await sb.rpc('set_admin_quota', { p_user: id, p_max: v });
+  if(error) return say('admin-msg', 'Erreur : ' + error.message, false);
+  say('admin-msg', 'Quota mis à jour.', true);
+  loadAdmins();
+};
+
+// Formulaire de cotes réutilisé partout (même design que « Ajouter un joueur »)
+const LEGEND_HTML = `<details class="legend">
+  <summary>Légende des cotes</summary>
+  <table>
+    <tr><td>A</td><td>Niveau NHL, AHL ou équivalent</td></tr>
+    <tr><td>B+</td><td>Niveau ECHL, LNAH, U Sports, NCAA ou équivalent</td></tr>
+    <tr><td>B-</td><td>Niveau CHL (Junior majeur) ou équivalent</td></tr>
+    <tr><td>C+</td><td>Niveau Junior AAA, Senior AAA, collégial ou équivalent</td></tr>
+    <tr><td>C-</td><td>Niveau Junior AA, Senior Élite ou équivalent</td></tr>
+    <tr><td>D+</td><td>Niveau compétitif AA-BB hockey mineur</td></tr>
+    <tr><td>D-</td><td>Niveau hockey mineur A</td></tr>
+    <tr><td>E+</td><td>Niveau hockey mineur B</td></tr>
+    <tr><td>E-</td><td>Niveau hockey mineur C, ligue adulte compétitive ou intermédiaire</td></tr>
+    <tr><td>F+</td><td>Ligue adulte récréative — expérience moyenne</td></tr>
+    <tr><td>F</td><td>Ligue adulte récréative — expérience limitée</td></tr>
+    <tr><td>F-</td><td>Débutant en ligue adulte</td></tr>
+    <tr><td>G</td><td>Apprend à patiner ou à jouer au hockey</td></tr>
+  </table>
+</details>`;
+function buildRatings(pre){
+  $(pre+'-positions').innerHTML = LEGEND_HTML + POS.map(pos => `
+    <div class="posrow">
+      <label><input type="checkbox" id="${pre}-chk-${pos}" onchange="togglePosRow('${pre}','${pos}',this.checked)"> ${pos}</label>
+      <div id="${pre}-box-${pos}" class="cote-box hidden"><select id="${pre}-r-${pos}">${COTES.map(([l])=>`<option>${l}</option>`).join('')}</select></div>
+    </div>`).join('');
+  const chips = TRAITS.map(t => `<span class="chip" data-id="${t.id}" onclick="this.classList.toggle('on')">${esc(t.nom)}</span>`).join('');
+  $(pre+'-forces').innerHTML = chips; $(pre+'-faiblesses').innerHTML = chips;
+}
+window.togglePosRow = (pre, pos, on) => {
+  $(`${pre}-box-${pos}`).classList.toggle('hidden', !on);
+  if(on) $(`${pre}-r-${pos}`).value = LIGUE_CIBLE;
+};
+function readRatings(pre){
+  const ratings = {};
+  POS.forEach(pos => { if($(`${pre}-chk-${pos}`).checked) ratings[pos] = $(`${pre}-r-${pos}`).value; });
+  const ids = k => [...document.querySelectorAll(`#${pre}-${k} .chip.on`)].map(c => c.dataset.id);
+  return { ratings, forces: ids('forces'), faiblesses: ids('faiblesses') };
+}
+function fillRatings(pre, ratings, forces, faiblesses){
+  POS.forEach(pos => {
+    const on = ratings[pos] !== undefined;
+    $(`${pre}-chk-${pos}`).checked = on;
+    $(`${pre}-box-${pos}`).classList.toggle('hidden', !on);
+    $(`${pre}-r-${pos}`).value = on ? ratings[pos] : LIGUE_CIBLE;
+  });
+  document.querySelectorAll(`#${pre}-forces .chip`).forEach(c => c.classList.toggle('on', forces.includes(c.dataset.id)));
+  document.querySelectorAll(`#${pre}-faiblesses .chip`).forEach(c => c.classList.toggle('on', faiblesses.includes(c.dataset.id)));
+}
+function buildJoinForm(){ buildRatings('jp'); }
+window.requestJoin = async () => {
+  const payload = { p_token: inviteToken, p_statut: $('j-statut').value };
+  if(!$('j-fiche').classList.contains('hidden')){
+    payload.p_name = $('j-name').value.trim();
+    payload.p_sexe = $('j-sexe').value;
+    if(!payload.p_name) return say('join-msg', 'Donne ton nom.', false);
+  }
+  if(!$('j-ratings').classList.contains('hidden')){
+    const { ratings, forces, faiblesses } = readRatings('jp');
+    if(!Object.keys(ratings).length) return say('join-msg', 'Coche au moins une position.', false);
+    payload.p_ratings = ratings;
+    payload.p_forces = forces;
+    payload.p_faiblesses = faiblesses;
+  }
+  const { data: rid, error } = await sb.rpc('request_join', payload);
+  if(error) return say('join-msg', 'Erreur : ' + error.message, false);
+  const c = readContacts('jp');
+  if(!$('j-contact').classList.contains('hidden') && Object.values(c).some(Boolean)){
+    const { data: me } = await sb.from('players').select('id').eq('user_id', currentUser.id).maybeSingle();
+    if(me){ const e2 = await saveContacts(me.id, 'jp'); if(e2) console.warn('Coordonnées non sauvegardées', e2); }
+  }
+  inviteToken = null; clearInviteUrl();
+  // Admin déjà membre : ajouté directement comme joueur, pas d'attente d'approbation
+  if(rid === null){ await loadProfile(); return showHome(); }
+  showOnlyCard('wait-card');
+};
+
+/* ---------- Ma fiche (joueur, sans ligue requise) ---------- */
+let myFiche = null;
+function buildFicheForm(){ buildRatings('mf'); }
+// Coordonnées : seul le joueur peut les écrire (table player_contacts)
+function readContacts(pre){
+  const v = k => $(pre + '-' + k).value.trim();
+  return { telephone: v('tel') || null, courriel: v('mail') || null, urgence_nom: v('urg-nom') || null, urgence_tel: v('urg-tel') || null };
+}
+function fillContacts(pre, c){
+  c = c || {};
+  $(pre+'-tel').value = c.telephone || ''; $(pre+'-mail').value = c.courriel || '';
+  $(pre+'-urg-nom').value = c.urgence_nom || ''; $(pre+'-urg-tel').value = c.urgence_tel || '';
+}
+async function saveContacts(playerId, pre){
+  const { error } = await sb.from('player_contacts').upsert({ player_id: playerId, ...readContacts(pre), updated_at: new Date().toISOString() });
+  return error;
+}
+window.showMyFiche = async () => {
+  currentLeague = null; KEY = null;
+  showView('home');
+  $('home-list').classList.add('hidden'); $('home-create').classList.add('hidden'); $('home-invit').classList.add('hidden'); $('home-fiche').classList.remove('hidden');
+  const { data, error } = await sb.from('players').select('id,name,sexe,ratings,forces,faiblesses').eq('user_id', currentUser.id).maybeSingle();
+  if(error) return say('mf-msg', 'Erreur : ' + error.message, false);
+  myFiche = data;
+  $('mf-title').textContent = data ? 'Ma fiche' : 'Créer ma fiche';
+  $('mf-name').value = data?.name || '';
+  $('mf-sexe').value = data?.sexe || 'Homme';
+  fillRatings('mf', data?.ratings || {}, data?.forces || [], data?.faiblesses || []);
+  let ct = null;
+  if(data){ const r = await sb.from('player_contacts').select('telephone,courriel,urgence_nom,urgence_tel').eq('player_id', data.id).maybeSingle(); ct = r.data; }
+  fillContacts('mf', ct);
+  $('mf-msg').textContent = '';
+};
+window.saveMyFiche = async () => {
+  const name = $('mf-name').value.trim();
+  if(!name) return say('mf-msg', 'Donne ton nom.', false);
+  const { ratings, forces, faiblesses } = readRatings('mf');
+  if(!Object.keys(ratings).length) return say('mf-msg', 'Coche au moins une position.', false);
+  const payload = { name, sexe: $('mf-sexe').value, ratings, forces, faiblesses };
+  let error;
+  const pid = myFiche ? myFiche.id : newUuid();
+  if(myFiche){ ({ error } = await sb.from('players').update(payload).eq('id', pid)); }
+  else { ({ error } = await sb.from('players').insert({ id: pid, user_id: currentUser.id, ...payload })); }
+  if(error) return say('mf-msg', 'Erreur : ' + error.message, false);
+  myName = (payload.name || '').trim() || null; renderWho();
+  error = await saveContacts(pid, 'mf');
+  if(error) return say('mf-msg', 'Fiche enregistrée, mais coordonnées non sauvegardées : ' + error.message, false);
+  await showMyFiche();
+  say('mf-msg', 'Fiche enregistrée.', true);
+};
+
+/* ---------- Accueil : mes ligues ---------- */
+async function showHome(){
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  loadQuota();
+  loadAllLeagues();
+  currentLeague = null; KEY = null; editingLeagueId = null;
+  showView('home');
+  $('home-list').classList.remove('hidden'); $('home-create').classList.add('hidden'); $('home-invit').classList.add('hidden'); $('home-fiche').classList.add('hidden');
+  await loadMyLeagues();
+}
+function showCreate(){
+  if(!canCreateLeague()) return say('home-msg', 'Tu as atteint ton nombre de ligues permises. Demande au super admin d’en augmenter le nombre.', false);
+  editingLeagueId = null;
+  $('c-title').textContent = 'Créer une ligue'; $('c-submit').textContent = 'Créer la ligue';
+  showView('home'); $('home-list').classList.add('hidden'); $('home-create').classList.remove('hidden'); $('home-invit').classList.add('hidden'); $('home-fiche').classList.add('hidden');
+  resetCreateForm();
+}
+function showRoadmap(){ showView('roadmap'); renderSugg(); }
+function goBack(){ if(currentLeague) showView('league'); else showHome(); }
+async function loadMyLeagues(){
+  $('league-list').innerHTML = '<div class="card muted">Chargement…</div>';
+  const { data, error } = await sb.from('league_members')
+    .select('role, leagues(id,name,cible,calibre_min,calibre_max,description,logo,style_ligue)')
+    .eq('user_id', currentUser.id);
+  if(error){ $('league-list').innerHTML = `<div class="card warn">Erreur : ${esc(error.message)}</div>`; return; }
+  leagueCache = data.filter(r => r.leagues).map(r => ({ ...r.leagues, min: r.leagues.calibre_min, max: r.leagues.calibre_max, role: r.role }));
+  renderLigueList();
+  const { data: pend, error: errPend } = await sb.rpc('my_pending_requests');
+  if(errPend){ say('home-msg', 'Demandes en attente indisponibles : ' + errPend.message, false); return; }
+  renderPendingRequests(pend || []);
+}
+function renderPendingRequests(list){
+  $('pending-list').innerHTML = list.length ? `<div class="card">
+    <h2 class="rm-title" style="margin:0 0 6px;font-size:17px">Demandes en attente</h2>
+    ${list.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)">
+      <span><b>${esc(r.league_name)}</b> <span class="muted">· ${esc(r.statut_demande)}</span></span>
+      <span class="muted">En attente d’approbation</span></div>`).join('')}
+  </div>` : '';
+}
+function renderLigueList(){
+  const gere = leagueCache.filter(l => l.role === 'admin');
+  const joue = leagueCache.filter(l => l.role !== 'admin');
+  const badge = l => l.role === 'admin' ? 'Capitaine' : l.role === 'sous_admin' ? 'Assistant' : 'Joueur';
+  const carte = l => `
+    <div class="card">
+      <div class="row" style="gap:12px;flex-wrap:nowrap">${l.logo ? `<img src="${l.logo}" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;flex:0 0 48px">` : ''}<div class="lg-name" style="font-size:19px">${esc(l.name)}</div></div>
+      <div class="muted" style="margin:8px 0">Niveau cible <b style="color:var(--text)">${esc(l.cible)}</b> · Calibres <b style="color:var(--text)">${esc(l.min)} à ${esc(l.max)}</b> · ${badge(l)}</div>
+      <div class="muted" style="font-size:14px;margin-bottom:14px">${esc(l.description || '')}</div>
+      <div class="row" style="justify-content:space-between">
+        <button class="btn" onclick="openLeague('${l.id}')">Ouvrir</button>
+        ${l.role === 'admin' ? `<button class="small" onclick="editLeague('${l.id}')">Modifier</button>` : ''}
+        ${l.role === 'admin' ? `<button class="small btn-del ${delLeagueArm===l.id?'confirm':''}" onclick="deleteLeague('${l.id}')">${delLeagueArm===l.id ? 'Confirmer la suppression' : 'Supprimer'}</button>` : ''}
+      </div>
+    </div>`;
+  const section = (titre, liste) => liste.length
+    ? `<h3 class="rm-title" style="margin:16px 0 8px;font-size:17px">${titre}</h3>${liste.map(carte).join('')}` : '';
+  const html = section('Ligues que je gère', gere) + section('Ligues où je joue', joue);
+  $('league-list').innerHTML = html
+    || '<div class="card muted">Aucune ligue pour l’instant. Crée ta première ligue, ou demande une invitation à un organisateur.</div>';
+}
+window.deleteLeague = async id => {
+  if(delLeagueArm !== id){
+    delLeagueArm = id; renderLigueList();
+    setTimeout(() => { if(delLeagueArm===id){ delLeagueArm=null; renderLigueList(); } }, 4000);
+    return;
+  }
+  delLeagueArm = null;
+  const { error } = await sb.from('leagues').delete().eq('id', id);
+  if(error) return say('home-msg', 'Erreur : ' + error.message, false);
+  try{ localStorage.removeItem('flair-play-league-' + id); }catch(e){}
+  await loadMyLeagues();
+};
+
+function buildCreateForm(){
+  ['c-cible','c-min','c-max'].forEach(id => { $(id).innerHTML = COTES.map(([l]) => `<option>${l}</option>`).join(''); });
+  resetCreateForm();
+}
+function resetCreateForm(){
+  $('c-name').value = ''; $('c-desc').value = '';
+  $('c-cible').value = 'F'; $('c-min').value = 'E-'; $('c-max').value = 'G';
+  $('c-msg').textContent = '';
+  pendingLogo = null; $('c-logo').value = ''; $('c-logo-prev').style.display = 'none';
+  document.querySelectorAll('input[name="c-style"]').forEach(r => r.checked = r.value === 'pickup');
+}
+window.editLeague = id => {
+  const l = leagueCache.find(x => x.id === id);
+  if(!l || l.role !== 'admin') return;
+  editingLeagueId = id;
+  editingFromLeague = !!currentLeague;
+  showView('home'); $('home-list').classList.add('hidden'); $('home-create').classList.remove('hidden');
+  $('c-title').textContent = 'Modifier la ligue'; $('c-submit').textContent = 'Enregistrer';
+  $('c-name').value = l.name; $('c-desc').value = l.description || '';
+  document.querySelectorAll('input[name="c-style"]').forEach(r => r.checked = r.value === 'pickup');
+  $('c-cible').value = l.cible; $('c-min').value = l.min; $('c-max').value = l.max;
+  $('c-msg').textContent = '';
+  pendingLogo = l.logo || null; $('c-logo').value = '';
+  $('c-logo-prev').src = l.logo || ''; $('c-logo-prev').style.display = l.logo ? 'block' : 'none';
+};
+// Seul « pickup » est offert pour l'instant ; « plusieurs équipes » viendra plus tard
+const styleChoisi = () => 'pickup';
+window.createLeague = async () => {
+  const name = $('c-name').value.trim();
+  const cible = $('c-cible').value, min = $('c-min').value, max = $('c-max').value;
+  const idx = l => COTES.findIndex(([x]) => x===l);
+  if(!name){ $('c-msg').textContent = 'Donne un nom à la ligue.'; $('c-name').focus(); return; }
+  if(idx(min) > idx(max)){ $('c-msg').textContent = 'Le calibre le plus fort doit être au-dessus du plus faible (ex. E- à G).'; return; }
+  if(idx(cible) < idx(min) || idx(cible) > idx(max)){ $('c-msg').textContent = 'Le niveau cible doit être compris dans la plage des calibres.'; return; }
+  if(editingLeagueId){
+    const id = editingLeagueId;
+    $('c-msg').textContent = 'Enregistrement…';
+    const { error: errUp } = await sb.from('leagues')
+      .update({ name, cible, calibre_min: min, calibre_max: max, description: $('c-desc').value.trim() || null, logo: pendingLogo, style_ligue: styleChoisi() })
+      .eq('id', id);
+    if(errUp){ $('c-msg').textContent = 'Erreur : ' + errUp.message; return; }
+    editingLeagueId = null;
+    await loadMyLeagues();
+    if(editingFromLeague) openLeague(id); else showHome();
+    return;
+  }
+  $('c-msg').textContent = 'Création en cours…';
+  const { data, error } = await sb.from('leagues')
+    .insert({ name, cible, calibre_min: min, calibre_max: max, description: $('c-desc').value.trim() || null, logo: pendingLogo, style_ligue: styleChoisi() })
+    .select('id').single();
+  if(error){ $('c-msg').textContent = 'Erreur : ' + error.message; return; }
+  await loadMyLeagues();
+  openLeague(data.id);
+};
+
+window.openLeague = async id => {
+  let l = leagueCache.find(x => x.id===id);
+  if(!l){ await loadMyLeagues(); l = leagueCache.find(x => x.id===id); }
+  // Super admin : ouverture d'une ligue d'un autre admin (mode soutien, les droits viennent de la base)
+  if(!l && isSuperAdmin){
+    const { data: row, error } = await sb.from('leagues').select('id,name,cible,calibre_min,calibre_max,description,logo,style_ligue').eq('id', id).maybeSingle();
+    if(error || !row){ return say('home-msg', 'Impossible d’ouvrir cette ligue.', false); }
+    l = { ...row, min: row.calibre_min, max: row.calibre_max, role: 'admin', support: true };
+  }
+  if(!l) return;
+  currentLeague = l;
+  $('support-banner').classList.toggle('hidden', !l.support);
+  if(l.support) $('support-banner').textContent = `Mode super admin : tu consultes la ligue « ${l.name} ». Tes changements sont réels.`;
+  KEY = 'flair-play-league-' + id;
+  LIGUE_CIBLE = l.cible;
+  S = freshState(); load();
+  formSel = {forces:[], faiblesses:[]}; swapSel = null; pending = null; finishArmed = null;
+  $('lg-name').textContent = l.name;
+  $('lg-badge').textContent = l.cible;
+  $('lg-range').textContent = l.min + ' à ' + l.max;
+  $('lg-desc').textContent = l.description || '';
+  $('lg-logo').innerHTML = l.logo ? `<img src="${l.logo}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">` : DEFAULT_LOGO;
+  $('nav-acces').classList.toggle('hidden', !isStaff());
+  $('btn-edit-league').classList.toggle('hidden', !isAdmin());
+  $('btn-open-form').classList.toggle('hidden', !isStaff());
+  $('btn-import').classList.toggle('hidden', !isAdmin());
+  $('btn-export').classList.toggle('hidden', !isAdmin());
+  $('btn-export-players').classList.toggle('hidden', !isAdmin());
+  clearInterval(badgeTimer); badgeTimer = setInterval(refreshLeague, 60000);
+  updateAccessBadge();
+  showView('league'); showTab('joueurs');
+  $('player-list').innerHTML = '<div class="card muted">Chargement…</div>';
+  await loadLeaguePlayers();
+  await loadSeances();
+  await loadSeancePresences();
+  await loadCurrentMatch();
+  await loadFinishedMatches();
+  renderPlayers(); renderPresences(); renderTeams(); renderMatch();
+};
+
+/* ---------- Accès (admin de ligue) : liens et demandes ---------- */
+window.createJoinLink = async () => {
+  if(!isStaff()) return;
+  const { error } = await sb.from('invitations').insert({ kind: 'joueur', league_id: currentLeague.id });
+  if(error) return say('link-msg', 'Erreur : ' + error.message, false);
+  say('link-msg', 'Lien créé.', true);
+  loadLinks();
+};
+async function loadLinks(){
+  if(!isStaff()) return;
+  const { data, error } = await sb.from('invitations').select('id,token,expires_at,revoked')
+    .eq('league_id', currentLeague.id).eq('kind', 'joueur').order('created_at', { ascending: false });
+  if(error) return say('link-msg', 'Erreur : ' + error.message, false);
+  $('link-list').innerHTML = data.length ? data.map(i => {
+    const active = !i.revoked && new Date(i.expires_at) > new Date();
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)">
+      <span class="muted">${active ? 'Actif' : 'Inactif'} · expire ${new Date(i.expires_at).toLocaleDateString('fr-CA')}</span>
+      <span class="row" style="margin:0">${active ? `<button class="small" onclick="copyLink('${i.token}')">Copier</button><button class="small btn-del" onclick="revokeLink('${i.id}')">Désactiver</button>` : ''}</span>
+    </div>`;
+  }).join('') : '<div class="muted">Aucun lien pour l’instant.</div>';
+}
+window.copyLink = async token => {
+  const link = `${location.origin}${location.pathname}?invite=${token}`;
+  try{ await navigator.clipboard.writeText(link); say('link-msg', 'Lien copié.', true); }
+  catch(e){ say('link-msg', 'Copie impossible. Lien : ' + link, false); }
+};
+window.revokeLink = async id => {
+  const { error } = await sb.from('invitations').update({ revoked: true }).eq('id', id);
+  if(error) return say('link-msg', 'Erreur : ' + error.message, false);
+  loadLinks();
+};
+async function updateAccessBadge(){
+  if(!isStaff() || !sb) return;
+  const { count, error } = await sb.from('join_requests').select('id', { count: 'exact', head: true })
+    .eq('league_id', currentLeague.id).eq('etat', 'en_attente');
+  if(error) return;
+  const b = $('acces-badge');
+  b.textContent = count; b.classList.toggle('hidden', !count);
+}
+async function loadRequests(){
+  if(!isStaff()) return;
+  const { data, error } = await sb.from('join_requests').select('id,statut_demande,players(name,sexe)')
+    .eq('league_id', currentLeague.id).eq('etat', 'en_attente').order('created_at');
+  if(error) return say('req-msg', 'Erreur : ' + error.message, false);
+  updateAccessBadge();
+  $('req-list').innerHTML = data.length ? data.map(r => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)">
+      <span><b>${esc(r.players?.name || '?')}</b> <span class="muted">${esc(r.players?.sexe || '')} · ${esc(r.statut_demande)}</span></span>
+      <span class="row" style="margin:0"><button class="small" onclick="decide('${r.id}','approve_request')">Approuver</button><button class="small btn-del" onclick="decide('${r.id}','refuse_request')">Refuser</button></span>
+    </div>`).join('') : '<div class="muted">Aucune demande en attente.</div>';
+}
+window.decide = async (id, fn) => {
+  const { error } = await sb.rpc(fn, { p_request: id });
+  if(error) return say('req-msg', 'Erreur : ' + error.message, false);
+  say('req-msg', fn === 'approve_request' ? 'Demande approuvée.' : 'Demande refusée.', true);
+  if(fn === 'approve_request') await loadLeaguePlayers();
+  loadRequests();
+};
+
+/* ---------- init ---------- */
+buildPosForm();
+$('sort-mode').onchange = e => { sortMode = e.target.value; renderPlayers(); };
+document.title = APP_NAME;
+document.querySelectorAll('.app-name').forEach(el => { el.textContent = APP_NAME; });
+DEFAULT_LOGO = $('lg-logo').innerHTML;
+$('c-logo').onchange = e => { const f = e.target.files[0]; if(f) readLogo(f); };
+buildCreateForm();
+document.getElementById('sugg-input').addEventListener('keydown', e => { if(e.key==='Enter') addSuggestion(); });
+buildJoinForm();
+buildFicheForm();
+boot();
