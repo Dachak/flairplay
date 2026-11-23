@@ -47,7 +47,6 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 
 ## À faire
 
-- Exécuter `sql/supabase-schema-v17-patch.sql` (pick-up par défaut).
 - Tester la section Équipes partagées (v15) et les noms d'équipes.
 - Configurer les URL de redirection Supabase (`https://flairplay.dweb.ca`) pour la réinitialisation du mot de passe.
 - Avant la publication : réactiver la confirmation par courriel, fermer les inscriptions libres, revoir les RLS.
