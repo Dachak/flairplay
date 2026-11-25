@@ -172,3 +172,4 @@
   button.btn-del{background:#dc2626;color:#fff;border:none;font-weight:700}
   button.btn-del.confirm{background:#7f1d1d;box-shadow:0 0 0 2px #fca5a5}
   h3{margin:4px 0 10px;font-size:16px}
+  .env-banner{position:fixed;left:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:1000;pointer-events:none;background:var(--warn);color:#1a1200;padding:3px 10px;border-radius:999px;font:700 11px/1.6 system-ui,sans-serif;letter-spacing:.05em;opacity:.9}
