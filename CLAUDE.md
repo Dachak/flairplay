@@ -10,7 +10,7 @@ Propriétaire : David Chacon (david.chacon@dweb.ca).
 - Une application statique, HTML, CSS et JavaScript vanilles, sans outil de build pour l'instant.
 - Supabase (Auth, base PostgreSQL, RLS, RPC) via `@supabase/supabase-js` v2.45.4, chargé depuis jsDelivr.
 - Hébergement visé : GitHub Pages sur `flairplay.dweb.ca`.
-- Les clés publiques Supabase (`SUPA_URL`, `SUPA_KEY` de type `sb_publishable_…`) sont dans le HTML. C'est voulu : elles sont publiques.
+- Les clés publiques Supabase (URL et clé `sb_publishable_…`) des deux projets sont dans `app.js` (`SUPA_ENVS`). C'est voulu : elles sont publiques.
 
 ## Règles impératives
 
@@ -57,7 +57,7 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 
 - **Hébergement** : GitHub Pages, sur le sous-domaine `flairplay.dweb.ca` (enregistrement CNAME chez l'hébergeur de `dweb.ca`, vers `<compte>.github.io`). Le dépôt doit être public pour Pages gratuit.
 - **Déploiement** : chaque fusion dans `main` (par pull request) met le site en ligne, une fois GitHub Pages configuré (pas encore fait). GitHub Actions seulement pour une vérification de syntaxe, en option.
-- **Environnements Supabase** : un projet de développement et un projet de production. On teste sur le développement avant de pousser en production.
+- **Environnements Supabase** : un projet de développement (`ifzsicsncdjfbsrshxef`, données de test) et un projet de production (`uwuewqmaouyhezhatsgh`, région Canada Central). L'app choisit la production seulement sur `flairplay.dweb.ca`, le développement partout ailleurs (pastille « DÉVELOPPEMENT » affichée). Un script SQL est joué d'abord en développement, puis en production après la fusion de sa PR. Ne jamais jouer `supabase-schema-v4.sql` sur une base contenant de vraies données : il supprime toutes les tables.
 - **Connexion** : courriel et mot de passe seulement pour la bêta, session persistante. Pas d'Instagram ni de Facebook. Google possible plus tard.
 - **Style de ligue** : « Pick-up » seulement pour l'instant. « Plusieurs équipes » est grisé avec la mention « bientôt disponible ».
 - **Page d'accueil non connecté** : connexion en premier, puis présentation bêta sur invitation et contact david.chacon@dweb.ca. La présentation est masquée sur les pages d'invitation.

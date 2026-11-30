@@ -1251,8 +1251,21 @@ function freshState(){ return {players:[], traits:[], A:[], B:[], names:{A:'Équ
 function loadLigues(){ try{ return JSON.parse(localStorage.getItem(LIGUES_KEY)) || []; }catch(e){ return []; } }
 function saveLigues(a){ try{ localStorage.setItem(LIGUES_KEY, JSON.stringify(a)); }catch(e){} }
 /* ---------- Supabase : connexion, invitations, ligues ---------- */
-const SUPA_URL = 'https://ifzsicsncdjfbsrshxef.supabase.co';
-const SUPA_KEY = 'sb_publishable_gZte0IzcCGo3BZ4rq1yltw_byuX7BxO';
+// Deux projets Supabase : la production seulement sur le domaine public, le développement partout ailleurs.
+// Par défaut, toute adresse inconnue va en développement : un test ne peut pas toucher la production par erreur.
+const SUPA_ENVS = {
+  prod: { url: 'https://uwuewqmaouyhezhatsgh.supabase.co', key: 'sb_publishable_QMGBoG0B_y6M5iiAYtRDAQ_dgftKSiu' },
+  dev:  { url: 'https://ifzsicsncdjfbsrshxef.supabase.co', key: 'sb_publishable_gZte0IzcCGo3BZ4rq1yltw_byuX7BxO' },
+};
+const SUPA_ENV = location.hostname === 'flairplay.dweb.ca' ? 'prod' : 'dev';
+const SUPA_URL = SUPA_ENVS[SUPA_ENV].url;
+const SUPA_KEY = SUPA_ENVS[SUPA_ENV].key;
+if(SUPA_ENV === 'dev'){
+  const envBanner = document.createElement('div');
+  envBanner.className = 'env-banner';
+  envBanner.textContent = 'DÉVELOPPEMENT';
+  document.body.prepend(envBanner);
+}
 let sb = null;
 let currentUser = null;
 let isSuperAdmin = false;   // l'import (restauration) est réservé au super admin
