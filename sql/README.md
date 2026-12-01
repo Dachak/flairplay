@@ -21,5 +21,6 @@ Les fichiers antérieurs (`supabase-schema.sql` v1, v2, v3) sont remplacés par 
 | 13 | supabase-schema-v15-patch.sql | Équipes partagées par séance | exécuté |
 | 14 | supabase-schema-v16-patch.sql | Style de ligue (colonne `style_ligue`, « plusieurs » par défaut) | exécuté |
 | 15 | supabase-schema-v17-patch.sql | Pick-up par défaut et ligues existantes passées en pick-up | exécuté (ne pas rejouer : remet toutes les ligues en pick-up) |
+| 16 | supabase-schema-v18-securite.sql | Correctifs de sécurité : invitations, inscriptions, fiches, créateur de ligue, accès anonyme | à exécuter (développement d'abord, puis production après la fusion) |
 
 Note : v14 est à rejouer même si déjà exécuté, car il contient le correctif `coalesce` de la présence (`null value in column "present"`). Il est idempotent.

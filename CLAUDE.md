@@ -48,8 +48,8 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 ## À faire
 
 - Tester la section Équipes partagées (v15) et les noms d'équipes.
-- Configurer les URL de redirection Supabase (`https://flairplay.dweb.ca`) pour la réinitialisation du mot de passe.
-- Avant la publication : réactiver la confirmation par courriel, fermer les inscriptions libres, revoir les RLS.
+- Avant la publication : vérifier que la confirmation par courriel est activée en production, longueur minimale du mot de passe à 8 dans Supabase (Authentication), correctifs de sécurité v18 exécutés en production.
+- Ne pas fermer les inscriptions libres dans Supabase : les joueurs invités créent leur compte avec `auth.signUp`. Un compte sans invitation ne donne accès à rien (vérifié lors de la revue de sécurité v18).
 - Découper le HTML en `index.html`, `styles.css`, `app.js`, puis (plus tard) en modules par fonctionnalité.
 - Fonctions futures : page publique des équipes (lecture seule, sans connexion), chanson de célébration et annonceur maison, paiements (modèle dans le projet Claude « Flair play », doc `claude/modele-paiements.md`), logos vers Supabase Storage, temps réel, plusieurs équipes par séance.
 
