@@ -219,9 +219,16 @@ function resetForm(){
   formSel = {forces:[], faiblesses:[]};
   renderTraitPickers();
   $('f-name').value=''; $('f-sexe').value='Homme'; $('f-statut').value=''; $('f-forces').value=''; $('f-faiblesses').value='';
+  setIdentiteVerrouillee(false);
   setPosForm({});
   $('form-title').textContent='Ajouter un joueur';
   $('f-save').textContent='Ajouter';
+}
+// Joueur avec compte : son nom et son sexe lui appartiennent (modifiables seulement dans « Ma fiche »)
+function setIdentiteVerrouillee(on){
+  $('f-name').disabled = on;
+  $('f-sexe').disabled = on;
+  $('f-compte-note').classList.toggle('hidden', !on);
 }
 function showForm(open){
   $('form-card').classList.toggle('hidden', !open);
@@ -244,7 +251,8 @@ $('f-save').onclick = async () => {
   let err = null;
   if(editingId){
     // identité (nom, sexe) dans la fiche ; évaluation (cotes, forces, faiblesses, statut) dans la ligue
-    ({ error: err } = await sb.from('players').update({ name, sexe }).eq('id', editingId));
+    // Joueur avec compte : la fiche de base n'est pas touchée, seulement l'évaluation dans la ligue
+    if(!pById(editingId)?.userId) ({ error: err } = await sb.from('players').update({ name, sexe }).eq('id', editingId));
     if(!err) ({ error: err } = await sb.from('league_players').update({ statut, ratings, forces, faiblesses })
       .eq('league_id', currentLeague.id).eq('player_id', editingId));
   } else {
@@ -262,6 +270,7 @@ window.editPlayer = id => {
   editingId = id;
   $('f-name').value = p.name;
   $('f-sexe').value = p.sexe || 'Homme';
+  setIdentiteVerrouillee(!!p.userId);
   $('f-statut').value = statutOf(p);
   formSel = {forces:[...p.forces], faiblesses:[...p.faiblesses]};
   renderTraitPickers();

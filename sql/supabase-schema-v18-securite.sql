@@ -61,7 +61,20 @@ create policy "fiche : voir" on public.players for select
   using (user_id = auth.uid() or public.is_super_admin() or public.shares_league(id)
          or public.is_request_admin_of_player(id));
 
--- c) Le compte lié à une fiche ne change pas par l'API (sauf super admin).
+-- c) Modification : la fiche de base d'un joueur avec compte appartient au joueur.
+--    Le staff ne modifie que les fiches sans compte ; pour un joueur avec compte, il modifie
+--    seulement l'évaluation propre à sa ligue (league_players).
+--    Avant : le staff d'une ligue pouvait changer le nom, le sexe et les cotes de base
+--    d'un joueur avec compte, ce qui touchait toutes ses ligues.
+drop policy if exists "fiche : modifier la sienne ou si admin" on public.players;
+drop policy if exists "fiche : modifier (le joueur, ou staff si sans compte)" on public.players;
+create policy "fiche : modifier (le joueur, ou staff si sans compte)" on public.players for update
+  using (user_id = auth.uid() or public.is_super_admin()
+         or (user_id is null and public.is_admin_of_player(id)))
+  with check (user_id = auth.uid() or public.is_super_admin()
+              or (user_id is null and public.is_admin_of_player(id)));
+
+-- d) Le compte lié à une fiche ne change pas par l'API (sauf super admin).
 --    Avant : le staff pouvait lier une fiche sans compte à un compte quelconque.
 --    Les opérations faites dans le tableau de bord Supabase (auth.uid() vide) restent permises,
 --    par exemple la suppression d'un compte, qui remet user_id à null.
