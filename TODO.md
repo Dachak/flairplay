@@ -13,7 +13,7 @@ Chaque élément devient une branche quand David décide de s'y mettre.
 
 ## Décisions en attente
 
-- [ ] **Visibilité des évaluations** : aujourd'hui, un joueur peut lire par l'API les cotes, forces et faiblesses de tous les joueurs de sa ligue (l'interface ne les montre peut-être pas). Les réserver au staff ? Demande un changement SQL (règle de lecture de `league_players` et `players`) et une adaptation de l'app. Reporté le 2026-12-01 : acceptable pour l'instant.
+- Aucune pour l’instant.
 
 ## Améliorations
 

@@ -27,7 +27,7 @@ Propriétaire : David Chacon (david.chacon@dweb.ca).
 - **Super admin** (David) : voit toutes les ligues, choisit les admins et leur quota de ligues.
 - **Admin** = **Capitaine** : gère la ligue, nomme les assistants, peut retirer tout le monde.
 - **Sous-admin** = **Assistant** : gère les présences, les matchs, les équipes et les joueurs. Ne fait ni import ni export, ne voit pas « Modifier la ligue ». Ne peut pas retirer le capitaine ni un autre assistant.
-- **Joueur** : voit Séance, Ma réponse et Confirmation des présences dans Présences ; ne peut pas modifier les équipes ni leur nom.
+- **Joueur** : voit Séance, Ma réponse et Confirmation des présences dans Présences ; ne peut pas modifier les équipes ni leur nom. Ne voit aucune cote, force ni faiblesse (ni celles des autres, ni la sienne dans la ligue) : seulement sa propre fiche dans « Ma fiche ». Imposé par la base (v19) ; dans l’app, `voitCotes()`.
 
 ## Modèle de données (tables principales)
 

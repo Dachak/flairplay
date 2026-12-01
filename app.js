@@ -114,14 +114,29 @@ async function refreshLeague(){
 function isAdmin(){ return !!(currentLeague && currentLeague.role === 'admin'); }
 // Staff = admin de la ligue ou sous-admin (présences, matchs, équipes, accès limité)
 function isStaff(){ return !!(currentLeague && (currentLeague.role === 'admin' || currentLeague.role === 'sous_admin')); }
+// Cotes, forces et faiblesses : visibles seulement par le capitaine, les assistants et le super admin (règle aussi imposée par la base, v19)
+function voitCotes(){ return isStaff() || isSuperAdmin; }
 // Remet les équipes en cohérence avec les joueurs chargés
 function applyTeamsFix(){
   const fix = arr => (arr||[]).map(x => typeof x==='string' ? {id:x, role:firstRole(x)} : x).filter(x=>pById(x.id));
   S.A = fix(S.A); S.B = fix(S.B);
-  [S.A, S.B].forEach(arr => arr.forEach(e => { const p = pById(e.id); if(p && !p.ratings[e.role]) e.role = posesOf(p)[0]; }));
+  [S.A, S.B].forEach(arr => arr.forEach(e => { const p = pById(e.id); if(p && p.ratings[e.role] === undefined) e.role = posesOf(p)[0]; }));
 }
 // Charge les joueurs de la ligue : fiche (nom, sexe) + évaluation propre à la ligue
 async function loadLeaguePlayers(){
+  if(!voitCotes()){
+    // Joueur : liste sans aucune évaluation. Les positions sont gardées comme clés, sans cote (valeur null).
+    const { data, error } = await sb.rpc('joueurs_de_la_ligue', { p_league: currentLeague.id });
+    if(error){ say('lp-msg', 'Erreur de chargement des joueurs : ' + error.message, false); return false; }
+    S.players = (data || []).map(r => ({
+      id: r.player_id, name: r.name, sexe: r.sexe, statut: r.statut,
+      ratings: Object.fromEntries((r.positions || []).map(pos => [pos, null])), forces: [], faiblesses: [],
+      createdAt: new Date(r.created_at).getTime(), userId: null, role: r.role
+    }));
+    applyTeamsFix();
+    $('lp-msg').textContent = '';
+    return true;
+  }
   const { data, error } = await sb.from('league_players')
     .select('player_id, statut, ratings, forces, faiblesses, players(name, sexe, created_at, user_id)')
     .eq('league_id', currentLeague.id);
@@ -325,7 +340,7 @@ function renderPlayers(){
   $('player-list').innerHTML = list.length ? list.map(p => `
     <div class="card ${p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':''} ${p.ratings.Gardien!==undefined?'gardien':''} ${statutOf(p)==='Remplaçant'?'remp':''}">
       <div style="font-size:18px;font-weight:700;margin-bottom:6px">${esc(p.name)} ${p.sexe?`<span class="pill">${p.sexe}</span>`:''} ${statutOf(p)==='Remplaçant'?'<span class="pill">Remplaçant</span>':''} ${p.role==='admin'?'<span class="pill role-cap">Capitaine</span>':p.role==='sous_admin'?'<span class="pill role-ass">Assistant</span>':''}</div>
-      <div>${posesOf(p).map(pos=>`<span class="pill">${pos} <b>${p.ratings[pos]}</b></span>`).join('')}</div>
+      <div>${posesOf(p).map(pos=>`<span class="pill">${pos}${p.ratings[pos] ? ` <b>${p.ratings[pos]}</b>` : ''}</span>`).join('')}</div>
       <div style="margin-top:8px">
         ${p.forces.map(f=>`<span class="tag f">＋ ${esc(traitName(f))}</span>`).join('')}
         ${p.faiblesses.map(f=>`<span class="tag w">－ ${esc(traitName(f))}</span>`).join('')}
@@ -444,7 +459,7 @@ function rowHTML(e, key){
   const sel = (swapSel && swapSel.id===p.id ? ' sel' : '') + (animIds.has(p.id) ? ' swap-anim' : '');
   return `<div class="member${sel}" style="border-left:5px solid ${sexColor(p)};padding-left:10px" onclick="rowClick('${p.id}','${key}')">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-      <div class="n">${esc(p.name)} <span class="muted">· ${p.ratings[e.role]}</span></div>
+      <div class="n">${esc(p.name)}${p.ratings[e.role] ? ` <span class="muted">· ${p.ratings[e.role]}</span>` : ''}</div>
       <div class="row" style="gap:4px;flex-wrap:nowrap">
         <select onclick="event.stopPropagation()" onchange="setRole('${p.id}','${key}',this.value)" style="width:auto;padding:4px 6px;font-size:12px">${posesOf(p).map(pos=>`<option ${pos===e.role?'selected':''}>${pos}</option>`).join('')}</select>
         <button class="small" onclick="event.stopPropagation();toggleSel('${p.id}','${key}')" title="Échanger">⇄</button>
@@ -492,6 +507,8 @@ window.slotClick = (team, role, idx) => {
   swapSel = null; save(); renderTeams(); renderMatch();
 };
 function renderMatchups(){
+  $('matchups').classList.toggle('hidden', !voitCotes());
+  if(!voitCotes()){ $('matchups').innerHTML = ''; return; }
   const gA = slotGrid('A'), gB = slotGrid('B');
   const rows = [
     ['Ligne 1 · attaque', sumCote(gA.Attaquant.slice(0,3)), sumCote(gB.Attaquant.slice(0,3))],
@@ -797,7 +814,8 @@ function renderTeams(){
   $('tab-equipes').classList.toggle('readonly', !isStaff());
   $('teams-ro').textContent = isStaff() ? '' : 'Lecture seule : seul le capitaine ou un assistant modifie les équipes.';
   const d = Math.abs(sumCote(S.A) - sumCote(S.B));
-  $('diff').innerHTML = (S.A.length||S.B.length)
+  $('diff').innerHTML = !voitCotes() ? ''
+    : (S.A.length||S.B.length)
     ? `Écart de cote total : <b class="${d<=1?'':'off'}">${d}</b> point(s)`
     : '<span class="muted">Génère les équipes ou assigne les joueurs manuellement.</span>';
   if(lastDiff!==null && lastDiff!==d){ const el=$('diff'); el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
@@ -810,7 +828,7 @@ function renderTeams(){
     const surplus = S[key].filter(e=>e.slot==null);
     return `
       <input value="${esc(S.names[key])}" ${isStaff() ? '' : 'readonly title="Seul le capitaine ou un assistant peut changer le nom"'} onchange="S.names['${key}']=this.value.trim()||'${key==='A'?'Équipe A':'Équipe B'}';save();renderMatch();renderTeams()">
-      <div class="muted" style="margin-bottom:10px">Total ${sumCote(S[key])}</div>
+      ${voitCotes() ? `<div class="muted" style="margin-bottom:10px">Total ${sumCote(S[key])}</div>` : '<div style="margin-bottom:10px"></div>'}
       <div class="sec">
         <div class="sec-h">Attaquants ${cnt(countRole(key,'Attaquant'),6)}</div>
         <div class="lbl">Ligne 1</div>${slotRows(key,'Attaquant',[0,1,2],g)}
@@ -1797,6 +1815,9 @@ window.openLeague = async id => {
   $('nav-acces').classList.toggle('hidden', !isStaff());
   $('btn-edit-league').classList.toggle('hidden', !isAdmin());
   $('btn-open-form').classList.toggle('hidden', !isStaff());
+  // Tri par cote : réservé à ceux qui voient les cotes (sinon l'ordre révélerait le classement)
+  document.querySelectorAll('#sort-mode option[value^="cote_"]').forEach(o => { o.hidden = o.disabled = !voitCotes(); });
+  if(!voitCotes() && sortMode.startsWith('cote_')){ sortMode = 'nom'; $('sort-mode').value = 'nom'; }
   $('btn-import').classList.toggle('hidden', !isAdmin());
   $('btn-export').classList.toggle('hidden', !isAdmin());
   $('btn-export-players').classList.toggle('hidden', !isAdmin());
