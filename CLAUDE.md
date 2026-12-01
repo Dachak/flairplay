@@ -47,11 +47,7 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 
 ## À faire
 
-- Tester la section Équipes partagées (v15) et les noms d'équipes.
-- Configurer les URL de redirection Supabase (`https://flairplay.dweb.ca`) pour la réinitialisation du mot de passe.
-- Avant la publication : réactiver la confirmation par courriel, fermer les inscriptions libres, revoir les RLS.
-- Découper le HTML en `index.html`, `styles.css`, `app.js`, puis (plus tard) en modules par fonctionnalité.
-- Fonctions futures : page publique des équipes (lecture seule, sans connexion), chanson de célébration et annonceur maison, paiements (modèle dans le projet Claude « Flair play », doc `claude/modele-paiements.md`), logos vers Supabase Storage, temps réel, plusieurs équipes par séance.
+La liste de travail est dans `TODO.md` (avant la mise en ligne, décisions en attente, améliorations, fonctions futures). La tenir à jour : ajouter ce qui est reporté, cocher ce qui est fait.
 
 ## Décisions prises
 
@@ -63,6 +59,7 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 - **Page d'accueil non connecté** : connexion en premier, puis présentation bêta sur invitation et contact david.chacon@dweb.ca. La présentation est masquée sur les pages d'invitation.
 - **Branches et pull requests** : `main` est la version stable, celle qui ira en ligne. On ne fait jamais de commit directement sur `main`. Chaque travail part de `main` sur une branche nommée selon son but (`feature/…`, `fix/…`, `chore/…`). On crée la branche et on travaille quand David le décide. Une fois le travail testé et approuvé par David, on ouvre une pull request, puis on la fusionne dans `main` (« Squash and merge » de préférence) et on supprime la branche. Ne jamais pousser ni fusionner sans l'accord de David.
 - **Migrations SQL** : fichiers numérotés dans `sql/`, un seul fichier par branche qui touche la base (p. ex. `sql/supabase-schema-v18-<sujet>.sql`). Tant que la branche n'est pas fusionnée, on corrige ce même fichier au lieu d'en créer un nouveau. Une fois fusionné dans `main` et exécuté en production, le fichier est gelé : un changement suivant devient un nouveau fichier, dans une autre branche. Le statut de chaque fichier est tenu dans `sql/README.md`. Plus tard, passage possible au Supabase CLI.
+- **Inscriptions libres** : on ne les ferme pas dans Supabase, car les joueurs invités créent leur compte avec `auth.signUp`. Un compte sans invitation ne donne accès à rien (vérifié lors de la revue de sécurité v18).
 
 ## Tests prévus
 
