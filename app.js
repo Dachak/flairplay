@@ -665,14 +665,18 @@ function renderWaitlist(){
 window.placerJoueur = async (id, action) => {
   if(!isStaff() || !currentSeance) return;
   const r = rowOf(id) || {};
-  let cible = action;
-  if(action === 'retirer') cible = r.reponse === 'oui' ? 'attente' : null;
+  const cible = action === 'retirer' ? 'attente' : action;
   if(cible === 'confirme'){
     const c = compteurs();
     const libre = deadlinePassed() ? c.libres : c.dispoRem;
     if(libre <= 0 && !confirm('Il ne reste pas de place libre selon la règle (places réservées aux réguliers). Confirmer quand même ?')) return;
   }
-  const { error } = await sb.from('presences').upsert({ seance_id: currentSeance.id, player_id: id, place: cible, present: cible === 'confirme' });
+  const obj = { seance_id: currentSeance.id, player_id: id, place: cible, present: cible === 'confirme' };
+  // Retirer de l'équipe : le joueur (régulier ou remplaçant) va toujours dans Disponibles, jamais dans Absents.
+  // Il garde son rang s'il avait déjà répondu « oui », sinon il passe à la fin de la liste.
+  if(action === 'retirer') Object.assign(obj, { reponse: 'oui',
+    repondu_at: (r.reponse === 'oui' && r.repondu_at) || new Date().toISOString() });
+  const { error } = await sb.from('presences').upsert(obj);
   if(error) return say('wait-msg', 'Erreur : ' + error.message, false);
   if(cible !== 'confirme'){ S.A = S.A.filter(x => x.id !== id); S.B = S.B.filter(x => x.id !== id); }
   await loadSeancePresences(); renderPresences(); renderTeams();
