@@ -654,14 +654,12 @@ function renderWaitlist(){
     const e = etatDe(p);
     const btn = !isStaff() ? '' : e.key === 'att'
       ? `<button class="small btn-nowrap" onclick="placerJoueur('${p.id}','confirme')">Confirmer</button>`
-      : e.key === 'conf' ? `<button class="small btn-nowrap" onclick="placerJoueur('${p.id}','retirer')">Retirer de l’équipe</button>` : '';
-    return `<div class="card ${statutOf(p) === 'Remplaçant' ? 'remp' : ''}">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-        <div style="min-width:0">
-          <div style="font-size:17px;font-weight:700">${esc(p.name)} <span class="pill statut-${statutOf(p) === 'Remplaçant' ? 'rem' : 'reg'}">${statutOf(p)}</span></div>
-          <div style="margin-top:6px"><span class="pill">${e.label}</span></div>
-        </div>${btn}
-      </div></div>`;
+      : e.key === 'conf' ? `<button class="small btn-nowrap" title="Retirer de l’équipe : le joueur retourne dans Disponibles" onclick="placerJoueur('${p.id}','retirer')">Retirer</button>` : '';
+    // Une ligne compacte par joueur. L'état est déjà donné par l'onglet ; on garde seulement le rang dans Disponibles.
+    const rang = e.key === 'att' ? `<span class="pill">n° ${rangAttente(p.id)}</span>` : '';
+    return `<div class="pres-row">
+      <div class="pres-who"><span class="pres-name">${esc(p.name)}</span><span class="pill statut-${statutOf(p) === 'Remplaçant' ? 'rem' : 'reg'}">${statutOf(p)}</span>${rang}</div>${btn}
+    </div>`;
   }).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
 }
 window.placerJoueur = async (id, action) => {
