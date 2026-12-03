@@ -631,7 +631,13 @@ function renderWaitlist(){
   const admin = isStaff();
   $('wait-admin').classList.toggle('hidden', !admin || !currentSeance);
   majApercuMessage();
-  document.querySelectorAll('[data-wait]').forEach(b => b.classList.toggle('on', b.dataset.wait === presWait));
+  // Nombre de joueurs par catégorie dans chaque onglet, ex. « Confirmés (2) »
+  const parCle = {};
+  if(currentSeance) S.players.forEach(p => { const k = etatDe(p).key; parCle[k] = (parCle[k] || 0) + 1; });
+  document.querySelectorAll('[data-wait]').forEach(b => {
+    b.classList.toggle('on', b.dataset.wait === presWait);
+    b.textContent = b.dataset.wait + (currentSeance ? ` (${parCle[WAIT_KEY[b.dataset.wait]] || 0})` : '');
+  });
   if(!currentSeance){
     $('wait-stats').textContent = '';
     $('wait-list').innerHTML = '<div class="card muted">Crée une séance pour voir les places.</div>';
