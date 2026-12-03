@@ -188,3 +188,9 @@
   .pres-name{font-weight:700;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pres-who .pill{margin:0;flex-shrink:0}
   .pres-row .btn-nowrap{margin-left:0;min-height:32px;padding:6px 12px;font-size:13px}
+  .tri{display:flex;flex-shrink:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-left:8px}
+  .tri button{padding:10px 9px;font-size:13px;font-weight:700;border:none;border-right:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+  .tri button:last-child{border-right:none}
+  .tri .tri-present.on{background:#16a34a;color:#fff}
+  .tri .tri-dispo.on{background:rgba(245,185,66,.25);color:#f5b942}
+  .tri .tri-absent.on{background:rgba(220,38,38,.2);color:#f87171}

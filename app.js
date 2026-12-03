@@ -770,6 +770,27 @@ window.togglePresence = async id => {
   if(!now){ S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id); }
   await loadSeancePresences(); renderPresences(); renderTeams();
 };
+// Remplaçant : le staff choisit directement Présent, Disponible ou Absent
+window.setPresenceRem = async (id, etat) => {
+  if(!isStaff() || !currentSeance) return;
+  const r = rowOf(id) || {};
+  const obj = { seance_id: currentSeance.id, player_id: id };
+  if(etat === 'present') Object.assign(obj, { place: 'confirme', present: true });
+  else if(etat === 'dispo') Object.assign(obj, { place: 'attente', present: false, reponse: 'oui',
+    // garde son rang s'il avait déjà répondu « oui », sinon il passe à la fin de la liste
+    repondu_at: (r.reponse === 'oui' && r.repondu_at) || new Date().toISOString() });
+  else Object.assign(obj, { place: null, present: false, reponse: 'non' });
+  const { error } = await sb.from('presences').upsert(obj);
+  if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
+  if(etat !== 'present'){ S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id); }
+  await loadSeancePresences(); renderPresences(); renderTeams();
+};
+function choixRemHTML(p){
+  const rep = rowOf(p.id)?.reponse;
+  const cur = isPresent(p.id) ? 'present' : rep === 'oui' ? 'dispo' : rep === 'non' ? 'absent' : '';
+  return `<div class="tri">${[['present','Présent'],['dispo','Dispo'],['absent','Absent']].map(([k,l]) =>
+    `<button class="tri-${k}${cur === k ? ' on' : ''}" onclick="setPresenceRem('${p.id}','${k}')">${l}</button>`).join('')}</div>`;
+}
 window.setAllPresence = async v => {
   // ne touche que la liste affichée (Réguliers ou Remplaçants)
   if(!isStaff() || !currentSeance) return;
@@ -833,7 +854,8 @@ function renderPresences(){
           <div style="font-size:17px;font-weight:700">${esc(p.name)} <span class="pill statut-${statutOf(p)==='Remplaçant'?'rem':'reg'}">${statutOf(p)}</span></div>
           <div style="margin-top:6px">${posesOf(p).map(pos=>`<span class="pill">${pos}</span>`).join('')}</div>
         </div>
-        <button class="pres-btn ${classeBouton(p)}" ${admin ? `onclick="togglePresence('${p.id}')"` : 'disabled'}>${etiquetteBouton(p)}</button>
+        ${admin && statutOf(p) === 'Remplaçant' ? choixRemHTML(p)
+          : `<button class="pres-btn ${classeBouton(p)}" ${admin ? `onclick="togglePresence('${p.id}')"` : 'disabled'}>${etiquetteBouton(p)}</button>`}
       </div>
     </div>`).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
 }
