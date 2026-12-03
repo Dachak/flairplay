@@ -586,6 +586,31 @@ function compteurs(){
   const reserves = deadlinePassed() ? 0 : S.players.filter(p => statutOf(p) === 'Régulier' && !rowOf(p.id)?.reponse).length;
   return { cap, confirmes, reserves, libres: cap - confirmes, dispoRem: cap - confirmes - reserves };
 }
+// Résumé des places en langage simple (affiché au-dessus de la liste des présences)
+function resumePlacesHTML(c){
+  const pl = (n, un, plusieurs) => `<b>${n}</b> ${n > 1 ? plusieurs : un}`;
+  const libres = Math.max(c.libres, 0);
+  const pct = c.cap ? Math.min(100, Math.round(c.confirmes / c.cap * 100)) : 0;
+  const enAttente = S.players.filter(p => rowOf(p.id)?.place === 'attente').length;
+  const lignes = [];
+  if(libres === 0) lignes.push('<b>Complet.</b> Les nouvelles réponses « oui » vont dans <b>Disponibles</b>.');
+  else if(!deadlinePassed() && c.reserves > 0){
+    const pourRemp = Math.max(c.dispoRem, 0);
+    lignes.push(`${pl(c.reserves, 'place est gardée', 'places sont gardées')} pour les réguliers qui n’ont pas encore répondu.`);
+    lignes.push(pourRemp > 0
+      ? `${pl(pourRemp, 'place peut', 'places peuvent')} déjà être donnée${pourRemp > 1 ? 's' : ''} aux remplaçants.`
+      : 'Aucune place ne peut encore être donnée aux remplaçants.');
+  } else lignes.push(`${pl(libres, 'place libre', 'places libres')}.`);
+  if(enAttente) lignes.push(`${pl(enAttente, 'joueur attend', 'joueurs attendent')} une place (onglet <b>Disponibles</b>).`);
+  if(currentSeance.date_limite){
+    lignes.push(deadlinePassed()
+      ? `Date limite passée (${fmtDT(currentSeance.date_limite)}) : les nouvelles réponses « oui » vont dans <b>Disponibles</b>, et le capitaine ou un assistant les confirme.`
+      : `Les réguliers ont jusqu’au <b>${fmtDT(currentSeance.date_limite)}</b> pour répondre.`);
+  }
+  return `<div class="pres-sum-h"><b>${c.confirmes}</b> confirmé${c.confirmes > 1 ? 's' : ''} sur <b>${c.cap}</b> places</div>
+    <div class="pres-bar${libres === 0 ? ' full' : ''}"><span style="width:${pct}%"></span></div>
+    ${lignes.map(l => `<div>${l}</div>`).join('')}`;
+}
 function rangAttente(id){
   const att = S.players.filter(p => rowOf(p.id)?.place === 'attente')
     .sort((a,b) => new Date(rowOf(a.id).repondu_at || 0) - new Date(rowOf(b.id).repondu_at || 0));
@@ -613,8 +638,7 @@ function renderWaitlist(){
     return;
   }
   const c = compteurs();
-  $('wait-stats').innerHTML = `Places : <b>${c.confirmes} / ${c.cap}</b> confirmées · réservées aux réguliers sans réponse : <b>${c.reserves}</b> · libres pour remplaçants : <b class="${c.dispoRem > 0 ? '' : 'off'}">${Math.max(c.dispoRem, 0)}</b>`
-    + (currentSeance.date_limite ? `<br>Date limite : ${fmtDT(currentSeance.date_limite)}${deadlinePassed() ? ' (passée)' : ''}` : '');
+  $('wait-stats').innerHTML = resumePlacesHTML(c);
   const ordre = p => { const k = etatDe(p).key; return [({conf:0, att:1, sans:2, abs:3})[k], k === 'att' ? rangAttente(p.id) : 0, statutOf(p) === 'Remplaçant' ? 1 : 0]; };
   const filtre = WAIT_KEY[presWait];
   const list = S.players.filter(p => !filtre || etatDe(p).key === filtre)
