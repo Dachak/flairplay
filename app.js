@@ -761,10 +761,10 @@ window.toggleSousAdmin = async (id, estSous) => {
 window.togglePresence = async id => {
   if(!isStaff() || !currentSeance) return;
   const now = !isPresent(id);
-  const r = rowOf(id) || {};
-  const place = now ? 'confirme' : (r.reponse === 'oui' ? 'attente' : null);
-  const obj = { seance_id: currentSeance.id, player_id: id, place, present: now };
-  if(!now && !r.reponse) obj.reponse = 'non';
+  // Marqué absent à la main par le staff : il va dans Absents (réponse « non »), pas dans Disponibles.
+  // (Le bouton « Retirer » de l'onglet Confirmés, lui, remet dans Disponibles : voir placerJoueur.)
+  const obj = { seance_id: currentSeance.id, player_id: id, place: now ? 'confirme' : null, present: now };
+  if(!now) obj.reponse = 'non';
   const { error } = await sb.from('presences').upsert(obj);
   if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
   if(!now){ S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id); }
@@ -775,11 +775,10 @@ window.setAllPresence = async v => {
   if(!isStaff() || !currentSeance) return;
   const list = S.players.filter(p => statutOf(p) === presStatut);
   if(!list.length) return;
+  // Tous absents : chacun va dans Absents (réponse « non »), comme pour un joueur marqué absent à la main
   const rows = list.map(p => {
-    const r = rowOf(p.id) || {};
-    const obj = { seance_id: currentSeance.id, player_id: p.id, present: v,
-      place: v ? 'confirme' : (r.reponse === 'oui' ? 'attente' : null) };
-    if(!v && !r.reponse) obj.reponse = 'non';
+    const obj = { seance_id: currentSeance.id, player_id: p.id, present: v, place: v ? 'confirme' : null };
+    if(!v) obj.reponse = 'non';
     return obj;
   });
   const { error } = await sb.from('presences').upsert(rows);
