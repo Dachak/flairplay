@@ -173,3 +173,24 @@
   button.btn-del.confirm{background:#7f1d1d;box-shadow:0 0 0 2px #fca5a5}
   h3{margin:4px 0 10px;font-size:16px}
   .env-banner{position:fixed;left:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:1000;pointer-events:none;background:var(--warn);color:#1a1200;padding:3px 10px;border-radius:999px;font:700 11px/1.6 system-ui,sans-serif;letter-spacing:.05em;opacity:.9}
+  .pres-sum-h{font-size:16px;color:var(--text);margin-bottom:6px}
+  .pres-bar{height:8px;border-radius:999px;background:var(--surface2);border:1px solid var(--line);overflow:hidden;margin-bottom:8px}
+  .pres-bar span{display:block;height:100%;background:var(--ok)}
+  .pres-bar.full span{background:var(--warn)}
+  .wait-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
+  .wait-tabs .seg{padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15;text-align:center;min-width:0}
+  .wait-tabs .seg-n{font-size:20px;font-weight:800}
+  .wait-tabs .seg-l{font-size:12px;font-weight:600}
+  @media (max-width:380px){.wait-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .btn-nowrap{white-space:nowrap;flex-shrink:0;margin-left:10px}
+  .pres-row{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:6px;min-height:46px}
+  .pres-who{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
+  .pres-name{font-weight:700;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pres-who .pill{margin:0;flex-shrink:0}
+  .pres-row .btn-nowrap{margin-left:0;min-height:32px;padding:6px 12px;font-size:13px}
+  .tri{display:flex;flex-shrink:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-left:8px}
+  .tri button{padding:10px 9px;font-size:13px;font-weight:700;border:none;border-right:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+  .tri button:last-child{border-right:none}
+  .tri .tri-present.on{background:#16a34a;color:#fff}
+  .tri .tri-dispo.on{background:rgba(245,185,66,.25);color:#f5b942}
+  .tri .tri-absent.on{background:rgba(220,38,38,.2);color:#f87171}

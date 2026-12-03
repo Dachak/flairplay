@@ -586,6 +586,31 @@ function compteurs(){
   const reserves = deadlinePassed() ? 0 : S.players.filter(p => statutOf(p) === 'Régulier' && !rowOf(p.id)?.reponse).length;
   return { cap, confirmes, reserves, libres: cap - confirmes, dispoRem: cap - confirmes - reserves };
 }
+// Résumé des places en langage simple (affiché au-dessus de la liste des présences)
+function resumePlacesHTML(c){
+  const pl = (n, un, plusieurs) => `<b>${n}</b> ${n > 1 ? plusieurs : un}`;
+  const libres = Math.max(c.libres, 0);
+  const pct = c.cap ? Math.min(100, Math.round(c.confirmes / c.cap * 100)) : 0;
+  const enAttente = S.players.filter(p => rowOf(p.id)?.place === 'attente').length;
+  const lignes = [];
+  if(libres === 0) lignes.push('<b>Complet.</b> Les nouvelles réponses « oui » vont dans <b>Disponibles</b>.');
+  else if(!deadlinePassed() && c.reserves > 0){
+    const pourRemp = Math.max(c.dispoRem, 0);
+    lignes.push(`${pl(c.reserves, 'place est gardée', 'places sont gardées')} pour les réguliers qui n’ont pas encore répondu.`);
+    lignes.push(pourRemp > 0
+      ? `${pl(pourRemp, 'place peut', 'places peuvent')} déjà être donnée${pourRemp > 1 ? 's' : ''} aux remplaçants.`
+      : 'Aucune place ne peut encore être donnée aux remplaçants.');
+  } else lignes.push(`${pl(libres, 'place libre', 'places libres')}.`);
+  if(enAttente) lignes.push(`${pl(enAttente, 'joueur attend', 'joueurs attendent')} une place (onglet <b>Disponibles</b>).`);
+  if(currentSeance.date_limite){
+    lignes.push(deadlinePassed()
+      ? `Date limite passée (${fmtDT(currentSeance.date_limite)}) : les nouvelles réponses « oui » vont dans <b>Disponibles</b>, et le capitaine ou un assistant les confirme.`
+      : `Les réguliers ont jusqu’au <b>${fmtDT(currentSeance.date_limite)}</b> pour répondre.`);
+  }
+  return `<div class="pres-sum-h"><b>${c.confirmes}</b> confirmé${c.confirmes > 1 ? 's' : ''} sur <b>${c.cap}</b> places</div>
+    <div class="pres-bar${libres === 0 ? ' full' : ''}"><span style="width:${pct}%"></span></div>
+    ${lignes.map(l => `<div>${l}</div>`).join('')}`;
+}
 function rangAttente(id){
   const att = S.players.filter(p => rowOf(p.id)?.place === 'attente')
     .sort((a,b) => new Date(rowOf(a.id).repondu_at || 0) - new Date(rowOf(b.id).repondu_at || 0));
@@ -606,15 +631,21 @@ function renderWaitlist(){
   const admin = isStaff();
   $('wait-admin').classList.toggle('hidden', !admin || !currentSeance);
   majApercuMessage();
-  document.querySelectorAll('[data-wait]').forEach(b => b.classList.toggle('on', b.dataset.wait === presWait));
+  // Nombre de joueurs par catégorie dans chaque onglet, ex. « Confirmés (2) »
+  const parCle = {};
+  if(currentSeance) S.players.forEach(p => { const k = etatDe(p).key; parCle[k] = (parCle[k] || 0) + 1; });
+  document.querySelectorAll('[data-wait]').forEach(b => {
+    b.classList.toggle('on', b.dataset.wait === presWait);
+    b.innerHTML = (currentSeance ? `<span class="seg-n">${parCle[WAIT_KEY[b.dataset.wait]] || 0}</span>` : '')
+      + `<span class="seg-l">${b.dataset.wait}</span>`;
+  });
   if(!currentSeance){
     $('wait-stats').textContent = '';
     $('wait-list').innerHTML = '<div class="card muted">Crée une séance pour voir les places.</div>';
     return;
   }
   const c = compteurs();
-  $('wait-stats').innerHTML = `Places : <b>${c.confirmes} / ${c.cap}</b> confirmées · réservées aux réguliers sans réponse : <b>${c.reserves}</b> · libres pour remplaçants : <b class="${c.dispoRem > 0 ? '' : 'off'}">${Math.max(c.dispoRem, 0)}</b>`
-    + (currentSeance.date_limite ? `<br>Date limite : ${fmtDT(currentSeance.date_limite)}${deadlinePassed() ? ' (passée)' : ''}` : '');
+  $('wait-stats').innerHTML = resumePlacesHTML(c);
   const ordre = p => { const k = etatDe(p).key; return [({conf:0, att:1, sans:2, abs:3})[k], k === 'att' ? rangAttente(p.id) : 0, statutOf(p) === 'Remplaçant' ? 1 : 0]; };
   const filtre = WAIT_KEY[presWait];
   const list = S.players.filter(p => !filtre || etatDe(p).key === filtre)
@@ -622,28 +653,30 @@ function renderWaitlist(){
   $('wait-list').innerHTML = list.length ? list.map(p => {
     const e = etatDe(p);
     const btn = !isStaff() ? '' : e.key === 'att'
-      ? `<button class="small" onclick="placerJoueur('${p.id}','confirme')">Confirmer</button>`
-      : e.key === 'conf' ? `<button class="small" onclick="placerJoueur('${p.id}','retirer')">Retirer de l’équipe</button>` : '';
-    return `<div class="card ${statutOf(p) === 'Remplaçant' ? 'remp' : ''}">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-        <div style="min-width:0">
-          <div style="font-size:17px;font-weight:700">${esc(p.name)} <span class="pill statut-${statutOf(p) === 'Remplaçant' ? 'rem' : 'reg'}">${statutOf(p)}</span></div>
-          <div style="margin-top:6px"><span class="pill">${e.label}</span></div>
-        </div>${btn}
-      </div></div>`;
+      ? `<button class="small btn-nowrap" onclick="placerJoueur('${p.id}','confirme')">Confirmer</button>`
+      : e.key === 'conf' ? `<button class="small btn-nowrap" title="Retirer de l’équipe : le joueur retourne dans Disponibles" onclick="placerJoueur('${p.id}','retirer')">Retirer</button>` : '';
+    // Une ligne compacte par joueur. L'état est déjà donné par l'onglet ; on garde seulement le rang dans Disponibles.
+    const rang = e.key === 'att' ? `<span class="pill">n° ${rangAttente(p.id)}</span>` : '';
+    return `<div class="pres-row">
+      <div class="pres-who"><span class="pres-name">${esc(p.name)}</span><span class="pill statut-${statutOf(p) === 'Remplaçant' ? 'rem' : 'reg'}">${statutOf(p)}</span>${rang}</div>${btn}
+    </div>`;
   }).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
 }
 window.placerJoueur = async (id, action) => {
   if(!isStaff() || !currentSeance) return;
   const r = rowOf(id) || {};
-  let cible = action;
-  if(action === 'retirer') cible = r.reponse === 'oui' ? 'attente' : null;
+  const cible = action === 'retirer' ? 'attente' : action;
   if(cible === 'confirme'){
     const c = compteurs();
     const libre = deadlinePassed() ? c.libres : c.dispoRem;
     if(libre <= 0 && !confirm('Il ne reste pas de place libre selon la règle (places réservées aux réguliers). Confirmer quand même ?')) return;
   }
-  const { error } = await sb.from('presences').upsert({ seance_id: currentSeance.id, player_id: id, place: cible, present: cible === 'confirme' });
+  const obj = { seance_id: currentSeance.id, player_id: id, place: cible, present: cible === 'confirme' };
+  // Retirer de l'équipe : le joueur (régulier ou remplaçant) va toujours dans Disponibles, jamais dans Absents.
+  // Il garde son rang s'il avait déjà répondu « oui », sinon il passe à la fin de la liste.
+  if(action === 'retirer') Object.assign(obj, { reponse: 'oui',
+    repondu_at: (r.reponse === 'oui' && r.repondu_at) || new Date().toISOString() });
+  const { error } = await sb.from('presences').upsert(obj);
   if(error) return say('wait-msg', 'Erreur : ' + error.message, false);
   if(cible !== 'confirme'){ S.A = S.A.filter(x => x.id !== id); S.B = S.B.filter(x => x.id !== id); }
   await loadSeancePresences(); renderPresences(); renderTeams();
@@ -732,25 +765,45 @@ window.toggleSousAdmin = async (id, estSous) => {
 window.togglePresence = async id => {
   if(!isStaff() || !currentSeance) return;
   const now = !isPresent(id);
-  const r = rowOf(id) || {};
-  const place = now ? 'confirme' : (r.reponse === 'oui' ? 'attente' : null);
-  const obj = { seance_id: currentSeance.id, player_id: id, place, present: now };
-  if(!now && !r.reponse) obj.reponse = 'non';
+  // Marqué absent à la main par le staff : il va dans Absents (réponse « non »), pas dans Disponibles.
+  // (Le bouton « Retirer » de l'onglet Confirmés, lui, remet dans Disponibles : voir placerJoueur.)
+  const obj = { seance_id: currentSeance.id, player_id: id, place: now ? 'confirme' : null, present: now };
+  if(!now) obj.reponse = 'non';
   const { error } = await sb.from('presences').upsert(obj);
   if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
   if(!now){ S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id); }
   await loadSeancePresences(); renderPresences(); renderTeams();
 };
+// Remplaçant : le staff choisit directement Présent, Disponible ou Absent
+window.setPresenceRem = async (id, etat) => {
+  if(!isStaff() || !currentSeance) return;
+  const r = rowOf(id) || {};
+  const obj = { seance_id: currentSeance.id, player_id: id };
+  if(etat === 'present') Object.assign(obj, { place: 'confirme', present: true });
+  else if(etat === 'dispo') Object.assign(obj, { place: 'attente', present: false, reponse: 'oui',
+    // garde son rang s'il avait déjà répondu « oui », sinon il passe à la fin de la liste
+    repondu_at: (r.reponse === 'oui' && r.repondu_at) || new Date().toISOString() });
+  else Object.assign(obj, { place: null, present: false, reponse: 'non' });
+  const { error } = await sb.from('presences').upsert(obj);
+  if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
+  if(etat !== 'present'){ S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id); }
+  await loadSeancePresences(); renderPresences(); renderTeams();
+};
+function choixRemHTML(p){
+  const rep = rowOf(p.id)?.reponse;
+  const cur = isPresent(p.id) ? 'present' : rep === 'oui' ? 'dispo' : rep === 'non' ? 'absent' : '';
+  return `<div class="tri">${[['present','Présent'],['dispo','Dispo'],['absent','Absent']].map(([k,l]) =>
+    `<button class="tri-${k}${cur === k ? ' on' : ''}" onclick="setPresenceRem('${p.id}','${k}')">${l}</button>`).join('')}</div>`;
+}
 window.setAllPresence = async v => {
   // ne touche que la liste affichée (Réguliers ou Remplaçants)
   if(!isStaff() || !currentSeance) return;
   const list = S.players.filter(p => statutOf(p) === presStatut);
   if(!list.length) return;
+  // Tous absents : chacun va dans Absents (réponse « non »), comme pour un joueur marqué absent à la main
   const rows = list.map(p => {
-    const r = rowOf(p.id) || {};
-    const obj = { seance_id: currentSeance.id, player_id: p.id, present: v,
-      place: v ? 'confirme' : (r.reponse === 'oui' ? 'attente' : null) };
-    if(!v && !r.reponse) obj.reponse = 'non';
+    const obj = { seance_id: currentSeance.id, player_id: p.id, present: v, place: v ? 'confirme' : null };
+    if(!v) obj.reponse = 'non';
     return obj;
   });
   const { error } = await sb.from('presences').upsert(rows);
@@ -805,7 +858,8 @@ function renderPresences(){
           <div style="font-size:17px;font-weight:700">${esc(p.name)} <span class="pill statut-${statutOf(p)==='Remplaçant'?'rem':'reg'}">${statutOf(p)}</span></div>
           <div style="margin-top:6px">${posesOf(p).map(pos=>`<span class="pill">${pos}</span>`).join('')}</div>
         </div>
-        <button class="pres-btn ${classeBouton(p)}" ${admin ? `onclick="togglePresence('${p.id}')"` : 'disabled'}>${etiquetteBouton(p)}</button>
+        ${admin && statutOf(p) === 'Remplaçant' ? choixRemHTML(p)
+          : `<button class="pres-btn ${classeBouton(p)}" ${admin ? `onclick="togglePresence('${p.id}')"` : 'disabled'}>${etiquetteBouton(p)}</button>`}
       </div>
     </div>`).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
 }
