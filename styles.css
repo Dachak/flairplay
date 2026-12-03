@@ -194,3 +194,8 @@
   .tri .tri-present.on{background:#16a34a;color:#fff}
   .tri .tri-dispo.on{background:rgba(245,185,66,.25);color:#f5b942}
   .tri .tri-absent.on{background:rgba(220,38,38,.2);color:#f87171}
+  .seance-box{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;background:var(--surface2)}
+  .seance-box > summary{padding:4px 0;font-size:15px}
+  .seance-box[open] > summary{margin-bottom:4px}
+  .seance-box-h{font-weight:700;font-size:15px;margin-bottom:2px}
+  .seance-aide{font-size:12px;margin-top:4px}

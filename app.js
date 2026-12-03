@@ -560,6 +560,9 @@ const toLocalInput = iso => {
   return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 function fillSeanceSettings(){
+  // « Modifier cette séance » : visible seulement s'il y a une séance choisie
+  $('seance-edit').classList.toggle('hidden', !currentSeance);
+  $('seance-name').value = currentSeance?.nom || '';
   $('seance-debut').value = toLocalInput(currentSeance?.debut);
   $('seance-limite').value = toLocalInput(currentSeance?.date_limite);
   $('seance-cap').value = currentSeance?.capacite || 22;
@@ -570,12 +573,14 @@ window.saveSeanceSettings = async () => {
   const limite = isoOf($('seance-limite').value) || limiteParDefaut(debut);
   const capacite = parseInt($('seance-cap').value, 10);
   if(!(capacite > 0)) return say('seance-msg', 'Nombre de places invalide.', false);
-  const { error } = await sb.from('seances').update({ debut, date_limite: limite, capacite,
+  const nom = $('seance-name').value.trim() || null;
+  const { error } = await sb.from('seances').update({ nom, debut, date_limite: limite, capacite,
     date_seance: new Date(debut || currentSeance.date_seance).toLocaleDateString('en-CA') }).eq('id', currentSeance.id);
   if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
   const id = currentSeance.id;
   await loadSeances(); await selectSeance(id);
-  say('seance-msg', 'Réglages enregistrés.', true);
+  $('seance-edit').open = false;
+  say('seance-msg', 'Match modifié.', true);
 };
 const rowOf = id => (S.presRow && S.presRow[id]) || null;
 const deadlinePassed = () => !!(currentSeance?.date_limite && Date.now() > new Date(currentSeance.date_limite).getTime());
@@ -641,7 +646,7 @@ function renderWaitlist(){
   });
   if(!currentSeance){
     $('wait-stats').textContent = '';
-    $('wait-list').innerHTML = '<div class="card muted">Crée une séance pour voir les places.</div>';
+    $('wait-list').innerHTML = '<div class="card muted">Crée un match pour voir les places.</div>';
     return;
   }
   const c = compteurs();
@@ -686,7 +691,7 @@ function texteMessage(){
   const c = compteurs();
   const base = location.href.split('?')[0].split('#')[0];
   const url = base + '#ligue=' + currentLeague.id + '&onglet=presences';
-  return `Présences : ${currentSeance.nom || 'séance'}${currentSeance.debut ? ' · ' + fmtDT(currentSeance.debut) : ''}\n`
+  return `Présences : ${currentSeance.nom || 'match'}${currentSeance.debut ? ' · ' + fmtDT(currentSeance.debut) : ''}\n`
     + `Réponds ici : ${url}\n`
     + `Date limite : ${fmtDT(currentSeance.date_limite)}\n`
     + `Places : ${c.cap}`;
@@ -695,10 +700,10 @@ function majApercuMessage(){
   if(!isAdmin() && !isStaff()) return;
   $('wait-text').value = currentSeance && currentSeance.date_limite
     ? texteMessage()
-    : 'Enregistre la date limite de la séance (Réglages de séance) pour voir le message.';
+    : 'Enregistre la date limite du match (Modifier ce match) pour voir le message.';
 }
 window.copierMessage = async () => {
-  if(!currentSeance || !currentSeance.date_limite) return say('wait-msg', 'Enregistre d’abord la date limite de la séance.', false);
+  if(!currentSeance || !currentSeance.date_limite) return say('wait-msg', 'Enregistre d’abord la date limite du match.', false);
   const txt = texteMessage();
   $('wait-text').value = txt;
   try{ await navigator.clipboard.writeText(txt); say('wait-msg', 'Message copié. Colle-le dans le groupe.', true); }
@@ -725,7 +730,7 @@ function renderReponse(){
   // Encadré d'état : clair pour le joueur
   let etat, couleur;
   if(e.key === 'conf'){
-    couleur = 'ok'; etat = '<b>Tu es confirmé(e) pour cette séance.</b>';
+    couleur = 'ok'; etat = '<b>Tu es confirmé(e) pour ce match.</b>';
   } else if(e.key === 'att'){
     couleur = 'att';
     const raison = (!rem && deadlinePassed()) ? 'La date limite est passée : tu es en file d’attente.'
@@ -847,7 +852,7 @@ function renderPresences(){
   $('pres-rem').classList.toggle('on', presStatut==='Remplaçant');
   if(!currentSeance){
     $('pres-count').textContent = '';
-    $('pres-list').innerHTML = '<div class="card muted">Crée une séance ci-dessus pour marquer les présences.</div>';
+    $('pres-list').innerHTML = '<div class="card muted">Crée un match ci-dessus pour marquer les présences.</div>';
     return;
   }
   $('pres-count').textContent = nPres + ' / ' + list.length + ' présent(s)';
@@ -933,11 +938,12 @@ async function loadSeances(){
   try{ pick = localStorage.getItem(seanceKey()); }catch(e){}
   currentSeance = seances.find(s => s.id === pick) || seances[0] || null;
   renderSeanceSelect();
+  fillSeanceSettings(); // avant : les champs restaient vides tant qu'on ne changeait pas de séance
 }
 function renderSeanceSelect(){
   $('seance-select').innerHTML = seances.length
     ? seances.map(s => `<option value="${s.id}" ${currentSeance && s.id===currentSeance.id ? 'selected' : ''}>${esc(seanceLabel(s))}</option>`).join('')
-    : '<option value="">Aucune séance</option>';
+    : '<option value="">Aucun match</option>';
 }
 window.selectSeance = async id => {
   currentSeance = seances.find(s => s.id === id) || null;
@@ -948,21 +954,33 @@ window.selectSeance = async id => {
   await loadCurrentMatch();
   renderPresences(); renderTeams(); renderMatch();
 };
+// Formulaire « Nouvelle séance » : séparé de « Modifier cette séance », vide à l'ouverture
+window.openNewSeance = open => {
+  $('new-seance').classList.toggle('hidden', !open);
+  $('btn-new-seance').classList.toggle('hidden', open);
+  if(open){
+    $('new-name').value = ''; $('new-debut').value = ''; $('new-limite').value = '';
+    $('new-cap').value = currentSeance?.capacite || 22; // même nombre de places que la séance affichée
+    $('seance-edit').open = false;
+    $('new-name').focus();
+  }
+};
 window.createSeance = async () => {
   if(!isStaff()) return;
-  const nom = $('seance-name').value.trim() || null;
-  const debut = isoOf($('seance-debut').value);
-  const limite = isoOf($('seance-limite').value) || limiteParDefaut(debut);
-  const capacite = parseInt($('seance-cap').value, 10) || 22;
+  const nom = $('new-name').value.trim() || null;
+  const debut = isoOf($('new-debut').value);
+  const limite = isoOf($('new-limite').value) || limiteParDefaut(debut);
+  const capacite = parseInt($('new-cap').value, 10);
+  if(!(capacite > 0)) return say('seance-msg', 'Nombre de places invalide.', false);
   const { data, error } = await sb.from('seances')
     .insert({ league_id: currentLeague.id, nom, debut, date_limite: limite, capacite,
       date_seance: new Date(debut || Date.now()).toLocaleDateString('en-CA') })
     .select('id').single();
   if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
-  $('seance-name').value = ''; $('seance-debut').value = ''; $('seance-limite').value = '';
+  openNewSeance(false);
   await loadSeances();
   await selectSeance(data.id);
-  say('seance-msg', 'Séance créée.', true);
+  say('seance-msg', 'Match créé.', true);
 };
 async function loadSeancePresences(){
   S.presence = {}; S.presRow = {};
@@ -1002,7 +1020,7 @@ async function loadCurrentMatch(){
 // Crée le match en cours au premier but de la séance
 async function ensureMatch(){
   if(S.matchId) return true;
-  if(!currentSeance){ alert('Crée ou choisis une séance dans l’onglet Présences avant de commencer un match.'); return false; }
+  if(!currentSeance){ alert('Crée ou choisis un match dans l’onglet Présences avant de noter le pointage.'); return false; }
   const id = newUuid();
   const rosters = { A: S.A.map(e => e.id), B: S.B.map(e => e.id) };
   const { error } = await sb.from('matches').insert({
@@ -1079,7 +1097,7 @@ document.getElementById('finish-match').addEventListener('click', finishMatch);
 function renderMatch(){
   const canEdit = isStaff() && !!currentSeance;
   document.querySelectorAll('[data-goal], #undo, #reset-score, #finish-match').forEach(b => { b.disabled = !canEdit; });
-  $('match-seance').textContent = currentSeance ? 'Séance : ' + seanceLabel(currentSeance) : 'Aucune séance. Crée-en une dans l’onglet Présences pour commencer un match.';
+  $('match-seance').textContent = currentSeance ? 'Match : ' + seanceLabel(currentSeance) : 'Aucun match. Crée-en un dans l’onglet Présences.';
   $('finish-match').textContent = finishArmed !== null ? 'Confirmer : terminer le match' : 'Terminer le match';
   renderHistory();
   $('sc-nameA').textContent = S.names.A; $('sc-nameB').textContent = S.names.B;

@@ -402,18 +402,41 @@
 
 <section id="tab-presences" class="hidden">
 <div class="card">
-  <div style="font-weight:700;margin-bottom:8px">Séance</div>
+  <div style="font-weight:700;margin-bottom:8px">Match</div>
   <select id="seance-select" onchange="selectSeance(this.value)" style="width:100%"></select>
   <div id="seance-admin" class="hidden" style="margin-top:10px">
-    <input id="seance-name" placeholder="Nom de la séance (facultatif, ex. Lundi 9 nov.)">
-    <label>Début du match</label>
-    <input id="seance-debut" type="datetime-local">
-    <label>Date limite de réponse (24 h avant le début par défaut)</label>
-    <input id="seance-limite" type="datetime-local">
-    <label>Nombre de places</label>
-    <input id="seance-cap" type="number" min="1" value="22">
-    <div class="row" style="margin-top:8px"><button class="btn" onclick="createSeance()" style="width:100%">+ Nouvelle séance</button></div>
-    <div class="row" style="margin-top:8px"><button class="small" onclick="saveSeanceSettings()" style="width:100%">Enregistrer les réglages de cette séance</button></div>
+    <!-- Modifier le match (séance) choisi dans la liste (champs préremplis) -->
+    <details id="seance-edit" class="seance-box">
+      <summary>Modifier ce match</summary>
+      <label>Nom du match (facultatif)</label>
+      <input id="seance-name" placeholder="Ex. Lundi 9 nov.">
+      <label>Début du match</label>
+      <input id="seance-debut" type="datetime-local">
+      <label>Date limite de réponse</label>
+      <input id="seance-limite" type="datetime-local">
+      <div class="muted seance-aide">Laisse vide pour 24 h avant le début.</div>
+      <label>Nombre de places</label>
+      <input id="seance-cap" type="number" min="1" value="22">
+      <button class="btn" onclick="saveSeanceSettings()" style="width:100%;margin-top:12px">Enregistrer les modifications</button>
+    </details>
+    <!-- Créer un nouveau match (séance) : formulaire séparé, vide -->
+    <button id="btn-new-seance" class="btn ghost" onclick="openNewSeance(true)" style="width:100%;margin-top:26px">+ Nouveau match</button>
+    <div id="new-seance" class="seance-box hidden">
+      <div class="seance-box-h">Nouveau match</div>
+      <label>Nom du match (facultatif)</label>
+      <input id="new-name" placeholder="Ex. Lundi 9 nov.">
+      <label>Début du match</label>
+      <input id="new-debut" type="datetime-local">
+      <label>Date limite de réponse</label>
+      <input id="new-limite" type="datetime-local">
+      <div class="muted seance-aide">Laisse vide pour 24 h avant le début.</div>
+      <label>Nombre de places</label>
+      <input id="new-cap" type="number" min="1" value="22">
+      <div class="row" style="margin-top:12px;gap:8px;flex-wrap:nowrap">
+        <button class="btn" onclick="createSeance()" style="flex:1">Créer le match</button>
+        <button class="small" onclick="openNewSeance(false)">Annuler</button>
+      </div>
+    </div>
   </div>
   <div id="seance-msg" class="msg"></div>
 </div>
