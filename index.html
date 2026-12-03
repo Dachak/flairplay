@@ -402,13 +402,13 @@
 
 <section id="tab-presences" class="hidden">
 <div class="card">
-  <div style="font-weight:700;margin-bottom:8px">Séance</div>
+  <div style="font-weight:700;margin-bottom:8px">Match</div>
   <select id="seance-select" onchange="selectSeance(this.value)" style="width:100%"></select>
   <div id="seance-admin" class="hidden" style="margin-top:10px">
-    <!-- Modifier la séance choisie dans la liste (champs préremplis) -->
+    <!-- Modifier le match (séance) choisi dans la liste (champs préremplis) -->
     <details id="seance-edit" class="seance-box">
-      <summary>Modifier cette séance</summary>
-      <label>Nom de la séance (facultatif)</label>
+      <summary>Modifier ce match</summary>
+      <label>Nom du match (facultatif)</label>
       <input id="seance-name" placeholder="Ex. Lundi 9 nov.">
       <label>Début du match</label>
       <input id="seance-debut" type="datetime-local">
@@ -419,11 +419,11 @@
       <input id="seance-cap" type="number" min="1" value="22">
       <button class="btn" onclick="saveSeanceSettings()" style="width:100%;margin-top:12px">Enregistrer les modifications</button>
     </details>
-    <!-- Créer une nouvelle séance (formulaire séparé, vide) -->
-    <button id="btn-new-seance" class="btn ghost" onclick="openNewSeance(true)" style="width:100%;margin-top:10px">+ Nouvelle séance</button>
+    <!-- Créer un nouveau match (séance) : formulaire séparé, vide -->
+    <button id="btn-new-seance" class="btn ghost" onclick="openNewSeance(true)" style="width:100%;margin-top:10px">+ Nouveau match</button>
     <div id="new-seance" class="seance-box hidden">
-      <div class="seance-box-h">Nouvelle séance</div>
-      <label>Nom de la séance (facultatif)</label>
+      <div class="seance-box-h">Nouveau match</div>
+      <label>Nom du match (facultatif)</label>
       <input id="new-name" placeholder="Ex. Lundi 9 nov.">
       <label>Début du match</label>
       <input id="new-debut" type="datetime-local">
@@ -433,7 +433,7 @@
       <label>Nombre de places</label>
       <input id="new-cap" type="number" min="1" value="22">
       <div class="row" style="margin-top:12px;gap:8px;flex-wrap:nowrap">
-        <button class="btn" onclick="createSeance()" style="flex:1">Créer la séance</button>
+        <button class="btn" onclick="createSeance()" style="flex:1">Créer le match</button>
         <button class="small" onclick="openNewSeance(false)">Annuler</button>
       </div>
     </div>
