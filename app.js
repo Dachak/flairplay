@@ -636,7 +636,8 @@ function renderWaitlist(){
   if(currentSeance) S.players.forEach(p => { const k = etatDe(p).key; parCle[k] = (parCle[k] || 0) + 1; });
   document.querySelectorAll('[data-wait]').forEach(b => {
     b.classList.toggle('on', b.dataset.wait === presWait);
-    b.textContent = b.dataset.wait + (currentSeance ? ` (${parCle[WAIT_KEY[b.dataset.wait]] || 0})` : '');
+    b.innerHTML = (currentSeance ? `<span class="seg-n">${parCle[WAIT_KEY[b.dataset.wait]] || 0}</span>` : '')
+      + `<span class="seg-l">${b.dataset.wait}</span>`;
   });
   if(!currentSeance){
     $('wait-stats').textContent = '';
@@ -652,8 +653,8 @@ function renderWaitlist(){
   $('wait-list').innerHTML = list.length ? list.map(p => {
     const e = etatDe(p);
     const btn = !isStaff() ? '' : e.key === 'att'
-      ? `<button class="small" onclick="placerJoueur('${p.id}','confirme')">Confirmer</button>`
-      : e.key === 'conf' ? `<button class="small" onclick="placerJoueur('${p.id}','retirer')">Retirer de l’équipe</button>` : '';
+      ? `<button class="small btn-nowrap" onclick="placerJoueur('${p.id}','confirme')">Confirmer</button>`
+      : e.key === 'conf' ? `<button class="small btn-nowrap" onclick="placerJoueur('${p.id}','retirer')">Retirer de l’équipe</button>` : '';
     return `<div class="card ${statutOf(p) === 'Remplaçant' ? 'remp' : ''}">
       <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
         <div style="min-width:0">
