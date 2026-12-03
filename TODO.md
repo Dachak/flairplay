@@ -5,7 +5,7 @@ Chaque élément devient une branche quand David décide de s'y mettre.
 
 ## Avant la mise en ligne
 
-- [ ] Exécuter `sql/supabase-schema-v18-securite.sql` en développement, tester, puis en production après la fusion de la PR.
+- [ ] Exécuter `sql/supabase-schema-v19-evaluations-privees.sql` en production après la fusion de sa PR (v18 : fait).
 - [ ] Supabase production : vérifier que la confirmation par courriel est activée.
 - [ ] Supabase (développement et production) : longueur minimale du mot de passe à 8 (Authentication). Aujourd'hui, seule l'interface l'exige.
 - [ ] GitHub Pages : rendre le dépôt public, activer Pages, ajouter le CNAME `flairplay.dweb.ca` chez l'hébergeur de `dweb.ca`.
@@ -13,7 +13,7 @@ Chaque élément devient une branche quand David décide de s'y mettre.
 
 ## Décisions en attente
 
-- [ ] **Visibilité des évaluations** : aujourd'hui, un joueur peut lire par l'API les cotes, forces et faiblesses de tous les joueurs de sa ligue (l'interface ne les montre peut-être pas). Les réserver au staff ? Demande un changement SQL (règle de lecture de `league_players` et `players`) et une adaptation de l'app. Reporté le 2026-12-01 : acceptable pour l'instant.
+- Aucune pour l’instant.
 
 ## Améliorations
 
