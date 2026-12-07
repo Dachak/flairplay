@@ -259,3 +259,4 @@
   button.mini{min-height:32px;padding:4px 10px;font-size:13px;font-weight:700;border-radius:8px;border:1px solid var(--line);background:var(--surface2);color:var(--text);cursor:pointer}
   button.mini.rouge{background:rgba(220,38,38,.14);border-color:#dc2626;color:#f87171}
   .log-edit{border:1px solid var(--ice);border-radius:12px;padding:10px 12px}
+  .fin-match{margin-top:44px}

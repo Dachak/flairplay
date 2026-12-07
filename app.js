@@ -1050,6 +1050,12 @@ window.finishMatch = async () => {
   }
   clearTimeout(finishArmed); finishArmed = null;
   if(!S.matchId){ renderMatch(); return; }
+  // 2e confirmation : fenêtre avec le score final
+  if(!confirm(`Terminer le match ?
+
+${S.names.A} ${S.score.A} – ${S.score.B} ${S.names.B}
+
+Il passera dans « Matchs terminés ».`)){ renderMatch(); return; }
   if(!S.events.length){
     // aucun but : on ne garde pas de match vide
     await sb.from('matches').delete().eq('id', S.matchId);
@@ -1195,7 +1201,7 @@ function nomEquipePending(){
 document.getElementById('finish-match').addEventListener('click', finishMatch);
 function renderMatch(){
   const canEdit = isStaff() && !!currentSeance;
-  document.querySelectorAll('[data-goal], #undo, #finish-match').forEach(b => { b.disabled = !canEdit; });
+  document.querySelectorAll('[data-goal], #finish-match').forEach(b => { b.disabled = !canEdit; });
   $('match-seance').textContent = currentSeance ? 'Match : ' + seanceLabel(currentSeance) : 'Aucun match. Crée-en un dans l’onglet Présences.';
   $('finish-match').textContent = finishArmed !== null ? 'Confirmer : terminer le match' : 'Terminer le match';
   renderHistory();
@@ -1284,15 +1290,6 @@ window.confirmGoal = async () => {
   S.events.push({ id: evId, team, scorerId: scorer, assistIds: assists, scorer: nameOf(scorer), assists: assists.map(nameOf),
     time: new Date().toLocaleTimeString('fr-CA', {hour:'2-digit', minute:'2-digit'}) });
   pending = null; renderMatch();
-};
-$('undo').onclick = async () => {
-  const e = S.events[S.events.length - 1]; if(!e) return;
-  const { error } = await sb.from('match_events').delete().eq('id', e.id);
-  if(error) return alert('Erreur : ' + error.message);
-  const score = {...S.score, [e.team]: Math.max(0, S.score[e.team] - 1)};
-  await sb.from('matches').update({ score_a: score.A, score_b: score.B }).eq('id', S.matchId);
-  S.events.pop(); S.score = score;
-  renderMatch();
 };
 /* ---------- sauvegarde ---------- */
 // Sauvegarde complète de la ligue ouverte (lue dans la base)
