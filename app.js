@@ -45,6 +45,7 @@ window.addTrait = k => {
 };
 let pending = null;
 let finishArmed = null; // confirmation en deux clics pour terminer un match
+let histEdit = null;    // id du match terminé en cours de modification (onglet Match)
 let sortMode = 'nom';
 let statutView = 'Régulier';
 // Joueurs existants sans statut = réguliers
@@ -1066,7 +1067,7 @@ window.finishMatch = async () => {
 async function loadFinishedMatches(){
   if(!currentLeague) return;
   const { data, error } = await sb.from('matches')
-    .select('id,played_at,team_a,team_b,score_a,score_b,rosters,match_events(team,scorer_id,assist_ids)')
+    .select('id,played_at,team_a,team_b,score_a,score_b,rosters,match_events(id,team,scorer_id,assist_ids,created_at)')
     .eq('league_id', currentLeague.id).eq('status', 'termine').order('played_at', {ascending:false});
   if(error){ $('stats-sub').textContent = 'Erreur : ' + error.message; return; }
   finishedMatches = data || [];
@@ -1093,19 +1094,107 @@ function renderStats(){
 }
 function renderHistory(){
   const m = finishedMatches;
+  const staff = isStaff();
   $('history').innerHTML = m.length ? m.map(x => {
     const d = new Date(x.played_at).toLocaleString('fr-CA', {dateStyle:'medium', timeStyle:'short'});
-    const ev = x.match_events || [];
-    return `<div class="log"><b>${esc(x.team_a)} ${x.score_a} – ${x.score_b} ${esc(x.team_b)}</b>
+    const ev = (x.match_events || []).slice().sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+    const equipe = t => esc(t === 'A' ? x.team_a : x.team_b);
+    const ligneBut = e => `${equipe(e.team)} : ${esc(nameOf(e.scorer_id))}${(e.assist_ids||[]).length ? ' (passe : ' + e.assist_ids.map(id => esc(nameOf(id))).join(', ') + ')' : ''}`;
+    const enModif = staff && histEdit === x.id;
+    return `<div class="log${enModif ? ' log-edit' : ''}"><b>${esc(x.team_a)} ${x.score_a} – ${x.score_b} ${esc(x.team_b)}</b>
       <span class="muted"> · ${d}</span>
-      ${ev.length ? `<div class="muted" style="font-size:13px;margin-top:4px">${ev.map(e => `${esc(e.team==='A' ? x.team_a : x.team_b)} : ${esc(nameOf(e.scorer_id))}${(e.assist_ids||[]).length ? ' (passe : ' + e.assist_ids.map(id => esc(nameOf(id))).join(', ') + ')' : ''}`).join('<br>')}</div>` : ''}
+      ${enModif ? `
+        <div style="margin-top:8px">${ev.length ? ev.map(e => butHTML(ligneBut(e), e.id, x.id)).join('') : '<div class="muted">Aucun but.</div>'}</div>
+        <div class="actions">
+          <button class="small" onclick="ajouterButTermine('${x.id}','A')">+ But ${equipe('A')}</button>
+          <button class="small" onclick="ajouterButTermine('${x.id}','B')">+ But ${equipe('B')}</button>
+        </div>
+        <div class="actions"><button class="btn" onclick="editerMatchTermine(null)">Fin des modifications</button></div>`
+      : `${ev.length ? `<div class="muted" style="font-size:13px;margin-top:4px">${ev.map(ligneBut).join('<br>')}</div>` : ''}
+        ${staff ? `<div class="actions">
+          <button class="small btn-edit" onclick="editerMatchTermine('${x.id}')">Modifier</button>
+          <button class="small btn-rouge" onclick="supprimerMatchTermine('${x.id}')">Supprimer</button>
+        </div>` : ''}`}
     </div>`;
   }).join('') : '<div class="muted">Aucun match terminé.</div>';
+}
+// Une ligne de but avec ses boutons Modifier / Supprimer (journal du match en cours ou match terminé)
+function butHTML(texte, evId, matchId){
+  const m = matchId ? `,'${matchId}'` : '';
+  return `<div class="but-row"><span class="but-txt">${texte}</span><span class="but-btns">
+    <button class="mini" onclick="modifierBut('${evId}'${m})">Modifier</button>
+    <button class="mini rouge" onclick="supprimerBut('${evId}'${m})">Supprimer</button></span></div>`;
+}
+window.editerMatchTermine = id => { if(!isStaff()) return; histEdit = id; pending = null; renderMatch(); };
+window.supprimerMatchTermine = async id => {
+  if(!isStaff()) return;
+  if(!confirm('Supprimer ce match terminé ? Ses buts et passes seront retirés des statistiques.')) return;
+  const { error } = await sb.from('matches').delete().eq('id', id);
+  if(error) return alert('Erreur : ' + error.message);
+  if(histEdit === id) histEdit = null;
+  await loadFinishedMatches(); renderMatch();
+};
+// Match terminé : le score suit toujours le nombre de buts enregistrés
+async function recalculerScoreTermine(id){
+  await loadFinishedMatches();
+  const m = finishedMatches.find(x => x.id === id); if(!m) return;
+  const ev = m.match_events || [];
+  const a = ev.filter(e => e.team === 'A').length, b = ev.filter(e => e.team === 'B').length;
+  if(a !== m.score_a || b !== m.score_b){
+    const { error } = await sb.from('matches').update({ score_a: a, score_b: b }).eq('id', id);
+    if(error) return alert('Erreur : ' + error.message);
+    m.score_a = a; m.score_b = b;
+  }
+}
+window.ajouterButTermine = (matchId, team) => {
+  if(!isStaff()) return;
+  pending = { team, scorer: null, assists: [], matchId };
+  renderMatch(); $('picker').scrollIntoView({behavior:'smooth', block:'center'});
+};
+window.modifierBut = (evId, matchId) => {
+  if(!isStaff()) return;
+  if(matchId){
+    const e = (finishedMatches.find(x => x.id === matchId)?.match_events || []).find(x => x.id === evId); if(!e) return;
+    pending = { team: e.team, scorer: e.scorer_id, assists: [...(e.assist_ids || [])], editId: evId, matchId };
+  } else {
+    const e = S.events.find(x => x.id === evId); if(!e) return;
+    pending = { team: e.team, scorer: e.scorerId, assists: [...e.assistIds], editId: evId };
+  }
+  renderMatch(); $('picker').scrollIntoView({behavior:'smooth', block:'center'});
+};
+window.supprimerBut = async (evId, matchId) => {
+  if(!isStaff()) return;
+  if(!confirm('Supprimer ce but ?')) return;
+  const { error } = await sb.from('match_events').delete().eq('id', evId);
+  if(error) return alert('Erreur : ' + error.message);
+  if(pending?.editId === evId) pending = null;
+  if(matchId){ await recalculerScoreTermine(matchId); renderMatch(); return; }
+  S.events = S.events.filter(e => e.id !== evId);
+  S.score = { A: S.events.filter(e => e.team === 'A').length, B: S.events.filter(e => e.team === 'B').length };
+  await sb.from('matches').update({ score_a: S.score.A, score_b: S.score.B }).eq('id', S.matchId);
+  renderMatch();
+};
+// Joueurs proposés dans le sélecteur : l'équipe du match en cours, ou l'alignement d'un match terminé
+function joueursPourBut(){
+  if(pending.matchId){
+    const m = finishedMatches.find(x => x.id === pending.matchId);
+    const ids = ((m && m.rosters) || {})[pending.team] || [];
+    const liste = ids.length ? ids : S.players.map(p => p.id);
+    return liste.map(id => ({ id, name: nameOf(id) })).sort((a,b) => a.name.localeCompare(b.name, 'fr'));
+  }
+  return sortEntries(S[pending.team]).map(e => pById(e.id)).filter(Boolean);
+}
+function nomEquipePending(){
+  if(pending.matchId){
+    const m = finishedMatches.find(x => x.id === pending.matchId);
+    return m ? (pending.team === 'A' ? m.team_a : m.team_b) : pending.team;
+  }
+  return S.names[pending.team];
 }
 document.getElementById('finish-match').addEventListener('click', finishMatch);
 function renderMatch(){
   const canEdit = isStaff() && !!currentSeance;
-  document.querySelectorAll('[data-goal], #undo, #reset-score, #finish-match').forEach(b => { b.disabled = !canEdit; });
+  document.querySelectorAll('[data-goal], #undo, #finish-match').forEach(b => { b.disabled = !canEdit; });
   $('match-seance').textContent = currentSeance ? 'Match : ' + seanceLabel(currentSeance) : 'Aucun match. Crée-en un dans l’onglet Présences.';
   $('finish-match').textContent = finishArmed !== null ? 'Confirmer : terminer le match' : 'Terminer le match';
   renderHistory();
@@ -1114,29 +1203,35 @@ function renderMatch(){
   $('lbl-A').textContent = S.names.A; $('lbl-B').textContent = S.names.B;
 
   if(pending){
-    const ps = sortEntries(S[pending.team]).map(e=>pById(e.id));
+    const ps = joueursPourBut();
+    const titre = (pending.editId ? 'Modifier le but de ' : 'But pour ') + esc(nomEquipePending());
     $('picker').innerHTML = `
       <div class="card picker">
-        <h3>But pour ${esc(S.names[pending.team])}</h3>
+        <h3>${titre}</h3>
         ${pending.scorer===null ? `
           <div class="muted">1. Qui a marqué ?</div>
           <div>${ps.map(p=>`<span class="chip" onclick="pickScorer('${p.id}')">${esc(p.name)}</span>`).join('')}</div>
+          <div class="actions"><button class="small btn-rouge" onclick="cancelPick()">Annuler</button></div>
         ` : `
-          <div class="muted">Buteur : <b style="color:var(--text)">${esc(pById(pending.scorer).name)}</b></div>
+          <div class="muted">Buteur : <b style="color:var(--text)">${esc(nameOf(pending.scorer))}</b>
+            <a href="#" class="txt-link" style="margin-left:8px;color:var(--ice)" onclick="event.preventDefault();changeScorer()">Changer</a></div>
           <div class="muted" style="margin-top:8px">2. Passeurs (0 à 2)</div>
           <div>${ps.filter(p=>p.id!==pending.scorer).map(p=>`
             <span class="chip ${pending.assists.includes(p.id)?'on':''}" onclick="toggleAssist('${p.id}')">${esc(p.name)}</span>`).join('')}</div>
-          <div class="row" style="margin-top:12px;justify-content:space-between">
-            <button class="btn ghost" onclick="cancelPick()">Annuler</button>
-            <button class="btn" onclick="confirmGoal()">Confirmer le but</button>
+          <div class="actions">
+            <button class="small btn-rouge" onclick="cancelPick()">Annuler</button>
+            <button class="btn" onclick="confirmGoal()">${pending.editId ? 'Enregistrer le but' : 'Confirmer le but'}</button>
           </div>`}
       </div>`;
   } else { $('picker').innerHTML = ''; }
 
-  $('log').innerHTML = S.events.length ? [...S.events].reverse().map(e=>`
-    <div class="log"><b style="color:${e.team==='A'?'var(--a)':'var(--b)'}">${esc(S.names[e.team])}</b> — but de ${esc(e.scorer)}
-    ${e.assists.length ? ' (passe : '+e.assists.map(esc).join(', ')+')' : ' (sans passe)'}
-    <span class="muted"> · ${esc(e.time)}</span></div>`).join('')
+  const staff = isStaff();
+  $('log').innerHTML = S.events.length ? [...S.events].reverse().map(e => {
+    const texte = `<b style="color:${e.team==='A'?'var(--a)':'var(--b)'}">${esc(S.names[e.team])}</b> — but de ${esc(e.scorer)}`
+      + (e.assists.length ? ' (passe : '+e.assists.map(esc).join(', ')+')' : ' (sans passe)')
+      + `<span class="muted"> · ${esc(e.time)}</span>`;
+    return staff ? `<div class="log">${butHTML(texte, e.id)}</div>` : `<div class="log">${texte}</div>`;
+  }).join('')
     : '<div class="muted">Aucun but pour l\'instant.</div>';
 }
 document.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => {
@@ -1146,7 +1241,8 @@ document.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => {
   renderMatch();
   $('picker').scrollIntoView({behavior:'smooth',block:'center'});
 });
-window.pickScorer = id => { pending.scorer = id; renderMatch(); };
+window.pickScorer = id => { pending.scorer = id; pending.assists = pending.assists.filter(x => x !== id); renderMatch(); };
+window.changeScorer = () => { pending.scorer = null; renderMatch(); };
 window.toggleAssist = id => {
   const i = pending.assists.indexOf(id);
   if(i>=0) pending.assists.splice(i,1);
@@ -1157,6 +1253,24 @@ window.toggleAssist = id => {
 window.cancelPick = () => { pending=null; renderMatch(); };
 window.confirmGoal = async () => {
   const team = pending.team;
+  if(pending.editId){
+    const { editId, matchId, scorer, assists } = pending;
+    const { error } = await sb.from('match_events').update({ scorer_id: scorer, assist_ids: assists }).eq('id', editId);
+    if(error) return alert('Erreur : ' + error.message);
+    if(matchId) await loadFinishedMatches();
+    else {
+      const e = S.events.find(x => x.id === editId);
+      if(e) Object.assign(e, { scorerId: scorer, assistIds: [...assists], scorer: nameOf(scorer), assists: assists.map(nameOf) });
+    }
+    pending = null; renderMatch(); return;
+  }
+  if(pending.matchId){
+    const { matchId, scorer, assists } = pending;
+    const { error } = await sb.from('match_events').insert({ id: newUuid(), match_id: matchId, team, scorer_id: scorer, assist_ids: assists });
+    if(error) return alert('Erreur : ' + error.message);
+    await recalculerScoreTermine(matchId);
+    pending = null; renderMatch(); return;
+  }
   if(!(await ensureMatch())) return;
   const scorer = pending.scorer, assists = [...pending.assists];
   const evId = newUuid();
@@ -1179,15 +1293,6 @@ $('undo').onclick = async () => {
   S.events.pop(); S.score = score;
   renderMatch();
 };
-$('reset-score').onclick = async () => {
-  if(S.matchId){
-    const { error } = await sb.from('matches').delete().eq('id', S.matchId);
-    if(error) return alert('Erreur : ' + error.message);
-  }
-  S.matchId = null; S.score = {A:0, B:0}; S.events = []; pending = null;
-  renderMatch();
-};
-
 /* ---------- sauvegarde ---------- */
 // Sauvegarde complète de la ligue ouverte (lue dans la base)
 async function buildBackup(){
@@ -1893,7 +1998,7 @@ window.openLeague = async id => {
   KEY = 'flair-play-league-' + id;
   LIGUE_CIBLE = l.cible;
   S = freshState(); load();
-  formSel = {forces:[], faiblesses:[]}; swapSel = null; pending = null; finishArmed = null;
+  formSel = {forces:[], faiblesses:[]}; swapSel = null; pending = null; finishArmed = null; histEdit = null;
   $('lg-name').textContent = l.name;
   $('sn-league-name').textContent = l.name;
   $('lg-badge').textContent = l.cible;
