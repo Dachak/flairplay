@@ -280,3 +280,5 @@
   .hist-but-txt{flex:1;min-width:0}
   .hist-cumul{flex-shrink:0;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
   .hist-cumul .fort{font-weight:900}
+  .hist-titre{font-size:14px;font-weight:800;text-align:center;color:var(--text)}
+  .hist-titre + .hist-date{margin-top:2px}

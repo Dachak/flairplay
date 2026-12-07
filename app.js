@@ -1104,7 +1104,7 @@ Il passera dans « Matchs terminés ».`)){ renderMatch(); return; }
 async function loadFinishedMatches(){
   if(!currentLeague) return;
   const { data, error } = await sb.from('matches')
-    .select('id,played_at,team_a,team_b,score_a,score_b,rosters,match_events(id,team,scorer_id,assist_ids,created_at)')
+    .select('id,seance_id,played_at,team_a,team_b,score_a,score_b,rosters,match_events(id,team,scorer_id,assist_ids,created_at)')
     .eq('league_id', currentLeague.id).eq('status', 'termine').order('played_at', {ascending:false});
   if(error){ $('stats-sub').textContent = 'Erreur : ' + error.message; return; }
   finishedMatches = data || [];
@@ -1129,6 +1129,18 @@ function renderStats(){
     ${rows.map((r,i) => `<div class="st-row"><span class="muted">${i+1}</span><span class="st-name">${esc(r.name)}</span><span>${r.mj}</span><span>${r.b}</span><span>${r.p}</span><b>${r.b+r.p}</b></div>`).join('')}`
     : '<div class="muted">Les statistiques apparaîtront après le premier match terminé.</div>';
 }
+// Parties d'un même match (soirée) : numérotées dans l'ordre où elles ont été jouées
+function numeroPartie(x){
+  const memeSoir = finishedMatches.filter(y => y.seance_id && y.seance_id === x.seance_id)
+    .sort((a,b) => new Date(a.played_at) - new Date(b.played_at));
+  return memeSoir.length > 1 ? memeSoir.findIndex(y => y.id === x.id) + 1 : null;
+}
+function titrePartie(x){
+  const s = seances.find(y => y.id === x.seance_id);
+  const nom = s ? (s.nom || 'Match du ' + new Date(s.date_seance + 'T12:00:00').toLocaleDateString('fr-CA', {dateStyle:'medium'})) : 'Match';
+  const n = numeroPartie(x);
+  return nom + (n ? ' · Partie ' + n : '');
+}
 function renderHistory(){
   const m = finishedMatches;
   const staff = isStaff();
@@ -1141,7 +1153,7 @@ function renderHistory(){
     // Tableau de score : équipe A (bleu) à gauche, équipe B (rouge) à droite ; le perdant est estompé
     const gagnant = x.score_a > x.score_b ? 'A' : x.score_b > x.score_a ? 'B' : null;
     const nomEq = t => `<span class="hist-eq hist-${t.toLowerCase()}${gagnant && gagnant !== t ? ' perd' : ''}">${equipe(t)}</span>`;
-    const entete = `<div class="hist-date">${d}</div>
+    const entete = `<div class="hist-titre">${esc(titrePartie(x))}</div><div class="hist-date">${d}</div>
       <div class="hist-score">${nomEq('A')}<span class="hist-pts">${x.score_a}<span class="hist-sep">–</span>${x.score_b}</span>${nomEq('B')}</div>`;
     // Buts dans l'ordre, du premier au dernier, avec le score cumulé à droite
     let cumA = 0, cumB = 0;
@@ -1244,7 +1256,11 @@ document.getElementById('finish-match').addEventListener('click', finishMatch);
 function renderMatch(){
   const canEdit = isStaff() && !!currentSeance;
   document.querySelectorAll('[data-goal], #finish-match').forEach(b => { b.disabled = !canEdit; });
-  $('match-seance').textContent = currentSeance ? 'Match : ' + seanceLabel(currentSeance) : 'Aucun match. Crée-en un dans l’onglet Présences.';
+  // Numéro de la partie en cours (ou à venir) si une partie est déjà terminée ce soir-là
+  const finiesCeSoir = currentSeance ? finishedMatches.filter(y => y.seance_id === currentSeance.id).length : 0;
+  $('match-seance').textContent = currentSeance
+    ? 'Match : ' + seanceLabel(currentSeance) + (finiesCeSoir ? ' · Partie ' + (finiesCeSoir + 1) : '')
+    : 'Aucun match. Crée-en un dans l’onglet Présences.';
   $('finish-match').textContent = finishArmed !== null ? 'Confirmer : terminer le match' : 'Terminer le match';
   renderHistory();
   $('sc-nameA').textContent = S.names.A; $('sc-nameB').textContent = S.names.B;
