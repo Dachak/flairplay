@@ -1550,7 +1550,11 @@ function showView(v){
   document.body.classList.toggle('vue-ligue', v === 'league');
   toggleMenu(false);
 }
-function showOnlyCard(id){ ['auth-card','reset-card','org-card','join-card','wait-card'].forEach(x => $(x).classList.toggle('hidden', x!==id)); }
+function showOnlyCard(id){
+  ['auth-card','reset-card','org-card','join-card','wait-card'].forEach(x => $(x).classList.toggle('hidden', x!==id));
+  // Présentation bêta et contact : seulement sur la page de connexion normale (pas sur une invitation)
+  $('beta-card').classList.toggle('hidden', id !== 'auth-card' || !!inviteToken);
+}
 function clearInviteUrl(){ try{ history.replaceState(null, '', location.pathname); }catch(e){} }
 
 async function boot(){
