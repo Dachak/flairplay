@@ -7,7 +7,9 @@ Chaque élément devient une branche quand David décide de s'y mettre.
 
 - [ ] Supabase production : vérifier que la confirmation par courriel est activée.
 - [ ] Supabase (développement et production) : longueur minimale du mot de passe à 8 (Authentication). Aujourd'hui, seule l'interface l'exige.
-- [ ] GitHub Pages : rendre le dépôt public, activer Pages, ajouter le CNAME `flairplay.dweb.ca` chez l'hébergeur de `dweb.ca`.
+- [ ] GitHub Pages : rendre le dépôt public (Settings → General), activer Pages (Settings → Pages : branche `main`, dossier `/ (root)`, domaine `flairplay.dweb.ca`, Enforce HTTPS). Fichiers `CNAME` et `.nojekyll` déjà dans le dépôt.
+- [ ] DNS chez l'hébergeur de `dweb.ca` : enregistrement CNAME `flairplay` → `dachak.github.io`.
+- [ ] Vérifier `https://flairplay.dweb.ca` : pas de pastille DÉVELOPPEMENT (projet de production), connexion avec le compte de production.
 - [ ] Tester la section Équipes partagées (v15) et les noms d'équipes.
 
 ## Décisions en attente
