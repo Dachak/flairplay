@@ -1113,11 +1113,15 @@ function renderHistory(){
     const nomEq = t => `<span class="hist-eq hist-${t.toLowerCase()}${gagnant && gagnant !== t ? ' perd' : ''}">${equipe(t)}</span>`;
     const entete = `<div class="hist-date">${d}</div>
       <div class="hist-score">${nomEq('A')}<span class="hist-pts">${x.score_a}<span class="hist-sep">–</span>${x.score_b}</span>${nomEq('B')}</div>`;
-    // Buts regroupés par équipe, en deux colonnes
-    const colonne = t => { const buts = ev.filter(e => e.team === t);
-      return `<div class="hist-col"><div class="hist-col-h hist-${t.toLowerCase()}">${equipe(t)}</div>${buts.length
-        ? buts.map(e => `<div class="hist-but"><b>${esc(nameOf(e.scorer_id))}</b>${(e.assist_ids||[]).length ? `<span class="muted"> · passe : ${e.assist_ids.map(id => esc(nameOf(id))).join(', ')}</span>` : ''}</div>`).join('')
-        : '<div class="muted">Aucun but</div>'}</div>`; };
+    // Buts dans l'ordre, du premier au dernier, avec le score cumulé à droite
+    let cumA = 0, cumB = 0;
+    const lignes = ev.map(e => {
+      if(e.team === 'A') cumA++; else cumB++;
+      const t = e.team.toLowerCase();
+      return `<div class="hist-but"><span class="hist-pastille hist-bg-${t}"></span>
+        <span class="hist-but-txt"><b>${esc(nameOf(e.scorer_id))}</b> <span class="hist-${t}">(${equipe(e.team)})</span>${(e.assist_ids||[]).length ? `<span class="muted"> · passe : ${e.assist_ids.map(id => esc(nameOf(id))).join(', ')}</span>` : ''}</span>
+        <span class="hist-cumul"><span class="${e.team === 'A' ? 'hist-a fort' : ''}">${cumA}</span>–<span class="${e.team === 'B' ? 'hist-b fort' : ''}">${cumB}</span></span></div>`;
+    }).join('');
     return `<div class="hist${enModif ? ' log-edit' : ''}">${entete}
       ${enModif ? `
         <div style="margin-top:8px">${ev.length ? ev.map(e => butHTML(ligneBut(e), e.id, x.id)).join('') : '<div class="muted">Aucun but.</div>'}</div>
@@ -1126,7 +1130,7 @@ function renderHistory(){
           <button class="small" onclick="ajouterButTermine('${x.id}','B')">+ But ${equipe('B')}</button>
         </div>
         <div class="actions"><button class="btn" onclick="editerMatchTermine(null)">Fin des modifications</button></div>`
-      : `<div class="hist-buts">${colonne('A')}${colonne('B')}</div>
+      : `<div class="hist-buts">${lignes || '<div class="muted">Aucun but.</div>'}</div>
         ${staff ? `<div class="actions">
           <button class="small btn-edit" onclick="editerMatchTermine('${x.id}')">Modifier</button>
           <button class="small btn-rouge" onclick="supprimerMatchTermine('${x.id}')">Supprimer</button>

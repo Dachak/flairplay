@@ -271,8 +271,12 @@
   .hist-eq.perd{opacity:.55}
   .hist-pts{font-size:30px;font-weight:900;line-height:1;white-space:nowrap;color:var(--text)}
   .hist-sep{margin:0 10px;font-weight:400;color:var(--muted)}
-  .hist-buts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px;font-size:13px}
-  .hist-col-h{font-weight:800;margin-bottom:4px}
-  .hist-but{padding:2px 0;line-height:1.35}
   .hist.log-edit{padding:12px;margin:8px 0}
-  @media (max-width:420px){ .hist-buts{grid-template-columns:1fr;gap:10px} }
+  .hist-buts{margin-top:10px;font-size:13px}
+  .hist-but{display:flex;align-items:flex-start;gap:8px;padding:5px 0;line-height:1.35;border-bottom:1px dashed var(--line)}
+  .hist-but:last-child{border-bottom:none}
+  .hist-pastille{width:8px;height:8px;border-radius:50%;margin-top:5px;flex-shrink:0}
+  .hist-bg-a{background:var(--a)} .hist-bg-b{background:var(--b)}
+  .hist-but-txt{flex:1;min-width:0}
+  .hist-cumul{flex-shrink:0;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+  .hist-cumul .fort{font-weight:900}
