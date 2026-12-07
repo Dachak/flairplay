@@ -638,12 +638,12 @@ function resumePlacesHTML(c){
       : 'Aucune place ne peut encore être donnée aux remplaçants.');
   } else lignes.push(`${pl(libres, 'place libre', 'places libres')}.`);
   if(enAttente) lignes.push(`${pl(enAttente, 'joueur attend', 'joueurs attendent')} une place (onglet <b>Disponibles</b>).`);
-  if(currentSeance.date_limite){
-    lignes.push(deadlinePassed()
+  // Date limite : affichée en premier, juste sous le titre « Confirmation des présences »
+  const ligneDate = !currentSeance.date_limite ? ''
+    : `<div class="pres-date">${deadlinePassed()
       ? `Date limite passée (${fmtDT(currentSeance.date_limite)}) : les nouvelles réponses « oui » vont dans <b>Disponibles</b>, et le capitaine ou un assistant les confirme.`
-      : `Les réguliers ont jusqu’au <b>${fmtDT(currentSeance.date_limite)}</b> pour répondre.`);
-  }
-  return `<div class="pres-sum-h"><b>${c.confirmes}</b> confirmé${c.confirmes > 1 ? 's' : ''} sur <b>${c.cap}</b> places</div>
+      : `Les réguliers ont jusqu’au <b>${fmtDT(currentSeance.date_limite)}</b> pour répondre.`}</div>`;
+  return `${ligneDate}<div class="pres-sum-h"><b>${c.confirmes}</b> confirmé${c.confirmes > 1 ? 's' : ''} sur <b>${c.cap}</b> places</div>
     <div class="pres-bar${libres === 0 ? ' full' : ''}"><span style="width:${pct}%"></span></div>
     ${lignes.map(l => `<div>${l}</div>`).join('')}`;
 }
