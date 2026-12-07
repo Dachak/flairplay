@@ -234,7 +234,8 @@ function showTab(t){
   if(t==='stats') loadFinishedMatches().then(renderStats);
   if(t==='presences') loadSeancePresences().then(() => renderPresences());
   if(t==='equipes') loadSeancePresences().then(() => refreshTeamsFromDb());
-  if(t==='match') loadFinishedMatches().then(renderMatch);
+  // Match : recharge aussi les équipes et le match en cours (ils ont pu être faits sur un autre appareil)
+  if(t==='match') Promise.all([loadFinishedMatches(), refreshTeamsFromDb().then(loadCurrentMatch)]).then(renderMatch);
   if(t==='acces'){ loadLinks(); loadRequests(); }
 }
 
@@ -1202,7 +1203,7 @@ function joueursPourBut(){
     const liste = ids.length ? ids : S.players.map(p => p.id);
     return liste.map(id => ({ id, name: nameOf(id) })).sort((a,b) => a.name.localeCompare(b.name, 'fr'));
   }
-  return sortEntries(S[pending.team]).map(e => pById(e.id)).filter(Boolean);
+  return sortEntries(S[pending.team].filter(e => pById(e.id))).map(e => pById(e.id)); // ignore un joueur retiré de la ligue
 }
 function nomEquipePending(){
   if(pending.matchId){
@@ -1254,9 +1255,11 @@ function renderMatch(){
   }).join('')
     : '<div class="muted">Aucun but pour l\'instant.</div>';
 }
-document.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => {
+document.querySelectorAll('[data-goal]').forEach(b => b.onclick = async () => {
   const t = b.dataset.goal;
-  if(!S[t].length){ alert('Aucun joueur dans cette équipe. Génère les équipes d\'abord.'); return; }
+  // Équipe vide en mémoire : on relit la base avant de conclure (équipes formées sur un autre appareil)
+  if(!S[t].length) await refreshTeamsFromDb();
+  if(!S[t].length){ alert('Aucun joueur dans cette équipe. Le capitaine ou un assistant doit d’abord former les équipes dans l’onglet Équipes.'); return; }
   pending = {team:t, scorer:null, assists:[]};
   renderMatch();
   $('picker').scrollIntoView({behavior:'smooth',block:'center'});
