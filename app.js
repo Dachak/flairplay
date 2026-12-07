@@ -619,7 +619,9 @@ const deadlinePassed = () => !!(currentSeance?.date_limite && Date.now() > new D
 function compteurs(){
   const cap = currentSeance?.capacite || 0;
   const confirmes = S.players.filter(p => rowOf(p.id)?.place === 'confirme').length;
-  const reserves = deadlinePassed() ? 0 : S.players.filter(p => statutOf(p) === 'Régulier' && !rowOf(p.id)?.reponse).length;
+  // Places gardées : seulement les réguliers vraiment « Sans réponse » (un régulier confirmé à la main
+  // par le staff, sans avoir répondu, occupe déjà une place : il ne doit pas être compté deux fois)
+  const reserves = deadlinePassed() ? 0 : S.players.filter(p => statutOf(p) === 'Régulier' && etatDe(p).key === 'sans').length;
   return { cap, confirmes, reserves, libres: cap - confirmes, dispoRem: cap - confirmes - reserves };
 }
 // Résumé des places en langage simple (affiché au-dessus de la liste des présences)
