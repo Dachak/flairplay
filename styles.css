@@ -299,7 +299,9 @@
   .team{min-width:0}
   @media (max-width:359px){ .teams{grid-template-columns:minmax(0,1fr)} }
   /* Boutons ⇄ et ✕ des joueurs : compacts (exception à la taille unique des boutons) */
-  .team .member button.small{min-height:30px;padding:4px 8px;font-size:13px;border-radius:8px}
+  .team .member button.small{height:32px;min-height:32px;padding:0 9px;font-size:13px;border-radius:8px}
+  /* Menu de position : même hauteur que les boutons ⇄ et ✕, aligné avec eux */
+  .team .member select{height:32px;margin-top:0;border-radius:8px}
   /* Téléphone : chaque joueur sur deux lignes dans sa colonne (nom, puis position et boutons) */
   @media (max-width:600px){
     .team .member > .row{flex-wrap:wrap !important;row-gap:4px}
