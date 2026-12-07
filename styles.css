@@ -251,3 +251,4 @@
   button.btn-vert{background:#16a34a;color:#fff;border:1px solid #16a34a}
   button.btn-rouge{background:#dc2626;color:#fff;border:1px solid #dc2626}
   button:disabled{opacity:.45;cursor:default}
+  .pres-manuel > summary{font-size:15px;font-weight:700;color:var(--text);padding:2px 0}

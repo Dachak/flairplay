@@ -732,11 +732,11 @@ function majApercuMessage(){
     : 'Enregistre la date limite du match (Modifier ce match) pour voir le message.';
 }
 window.copierMessage = async () => {
-  if(!currentSeance || !currentSeance.date_limite) return say('wait-msg', 'Enregistre d’abord la date limite du match.', false);
+  if(!currentSeance || !currentSeance.date_limite) return say('groupe-msg', 'Enregistre d’abord la date limite du match.', false);
   const txt = texteMessage();
   $('wait-text').value = txt;
-  try{ await navigator.clipboard.writeText(txt); say('wait-msg', 'Message copié. Colle-le dans le groupe.', true); }
-  catch(e){ $('wait-text').select(); say('wait-msg', 'Copie automatique impossible : le texte est sélectionné, copie-le à la main.', false); }
+  try{ await navigator.clipboard.writeText(txt); say('groupe-msg', 'Message copié. Colle-le dans le groupe.', true); }
+  catch(e){ $('wait-text').select(); say('groupe-msg', 'Copie automatique impossible : le texte est sélectionné, copie-le à la main.', false); }
 };
 function renderReponse(){
   const box = $('rep-box');
@@ -764,8 +764,8 @@ function renderReponse(){
     couleur = 'att';
     const raison = (!rem && deadlinePassed()) ? 'La date limite est passée : tu es en file d’attente.'
       : (!rem) ? 'Toutes les places sont prises : tu es en file d’attente.'
-      : 'Tu es disponible : l’admin confirmera les remplaçants dans l’ordre des réponses.';
-    etat = `<b>En attente, n° ${rang}.</b><br>${raison}`;
+      : 'Tu es disponible : l’admin confirmera les remplaçants au besoin.';
+    etat = rem ? `<b>En attente.</b><br>${raison}` : `<b>En attente, n° ${rang}.</b><br>${raison}`;
   } else if(e.key === 'abs'){
     couleur = 'bad'; etat = `<b>${rem ? 'Tu es indisponible.' : 'Tu ne seras pas là.'}</b>`;
   } else {
@@ -829,26 +829,6 @@ function choixRemHTML(p){
   return `<div class="tri">${[['present','Présent'],['dispo','Dispo'],['absent','Absent']].map(([k,l]) =>
     `<button class="tri-${k}${cur === k ? ' on' : ''}" onclick="setPresenceRem('${p.id}','${k}')">${l}</button>`).join('')}</div>`;
 }
-window.setAllPresence = async v => {
-  // ne touche que la liste affichée (Réguliers ou Remplaçants)
-  if(!isStaff() || !currentSeance) return;
-  const list = S.players.filter(p => statutOf(p) === presStatut);
-  if(!list.length) return;
-  // Tous absents : chacun va dans Absents (réponse « non »), comme pour un joueur marqué absent à la main
-  const rows = list.map(p => {
-    const obj = { seance_id: currentSeance.id, player_id: p.id, present: v, place: v ? 'confirme' : null };
-    if(!v) obj.reponse = 'non';
-    return obj;
-  });
-  const { error } = await sb.from('presences').upsert(rows);
-  if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
-  if(!v){
-    const ids = new Set(list.map(p => p.id));
-    S.A = S.A.filter(x => !ids.has(x.id));
-    S.B = S.B.filter(x => !ids.has(x.id));
-  }
-  await loadSeancePresences(); renderPresences(); renderTeams();
-};
 // Couleur du bouton : vert = présent/confirmé, jaune = disponible, rouge = indisponible, gris = sans réponse
 function classeBouton(p){
   const rep = rowOf(p.id)?.reponse;
@@ -873,7 +853,7 @@ function renderPresences(){
   renderWaitlist(); renderReponse();
   // Liste Réguliers/Remplaçants : capitaine, assistants et super admin seulement
   const voirListe = isStaff() || isSuperAdmin;
-  ['pres-tools','pres-head','pres-list'].forEach(id => $(id).classList.toggle('hidden', !voirListe));
+  $('pres-manuel').classList.toggle('hidden', !voirListe);
   $('seance-admin').classList.toggle('hidden', !admin);
   const list = S.players.filter(p => statutOf(p) === presStatut).sort((a,b) => a.name.localeCompare(b.name,'fr'));
   const nPres = list.filter(p => isPresent(p.id)).length;

@@ -421,6 +421,13 @@
       <input id="seance-cap" type="number" min="1" value="22">
       <button class="btn" onclick="saveSeanceSettings()" style="width:100%;margin-top:12px">Enregistrer les modifications</button>
     </details>
+    <!-- Message à copier dans le groupe (Messenger, etc.) pour le match choisi -->
+    <details id="wait-admin" class="seance-box hidden">
+      <summary>Message pour le groupe</summary>
+      <textarea id="wait-text" readonly rows="5" style="width:100%"></textarea>
+      <div class="actions"><button class="btn" onclick="copierMessage()">Copier le message</button></div>
+      <div id="groupe-msg" class="msg"></div>
+    </details>
     <!-- Créer un nouveau match (séance) : formulaire séparé, vide -->
     <button id="btn-new-seance" class="btn ghost" onclick="openNewSeance(true)" style="width:100%;margin-top:26px">+ Nouveau match</button>
     <div id="new-seance" class="seance-box hidden">
@@ -434,9 +441,9 @@
       <div class="muted seance-aide">Laisse vide pour 24 h avant le début.</div>
       <label>Nombre de places</label>
       <input id="new-cap" type="number" min="1" value="22">
-      <div class="row" style="margin-top:12px;gap:8px;flex-wrap:nowrap">
-        <button class="btn" onclick="createSeance()" style="flex:1">Créer le match</button>
-        <button class="small" onclick="openNewSeance(false)">Annuler</button>
+      <div class="actions">
+        <button class="btn" onclick="createSeance()">Créer le match</button>
+        <button class="small btn-rouge" onclick="openNewSeance(false)">Annuler</button>
       </div>
     </div>
   </div>
@@ -453,25 +460,19 @@
       <button class="seg" data-wait="Absents" onclick="setWaitFilter('Absents')">Absents</button>
     </div>
     <div id="wait-list"></div>
-    <div id="wait-admin" class="hidden" style="margin-top:14px">
-      <label>Message pour le groupe</label>
-      <textarea id="wait-text" readonly rows="4" style="width:100%"></textarea>
-      <div class="row" style="margin-top:8px"><button class="small" onclick="copierMessage()">Copier le message</button></div>
-    </div>
     <div id="wait-msg" class="msg"></div>
   </div>
-  <div id="pres-tools" class="row" style="gap:8px;margin-bottom:10px">
+  <details id="pres-manuel" class="card pres-manuel">
+  <summary>Gérer les présences manuellement</summary>
+  <div id="pres-tools" class="row" style="gap:8px;margin:12px 0 10px">
     <button class="seg" id="pres-reg" onclick="setPresStatut('Régulier')">Réguliers</button>
     <button class="seg" id="pres-rem" onclick="setPresStatut('Remplaçant')">Remplaçants</button>
   </div>
-  <div id="pres-head" class="row" style="justify-content:space-between;margin:0 2px 14px">
+  <div id="pres-head" class="row" style="margin:0 2px 14px">
     <span class="muted" id="pres-count"></span>
-    <span class="row" style="gap:16px">
-      <a href="#" class="txt-link ok" onclick="event.preventDefault();setAllPresence(true)">Tous présents</a>
-      <a href="#" class="txt-link bad" onclick="event.preventDefault();setAllPresence(false)">Tous absents</a>
-    </span>
   </div>
   <div id="pres-list"></div>
+  </details>
 </section>
 
 <section id="tab-equipes" class="hidden">
