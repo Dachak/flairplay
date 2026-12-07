@@ -41,7 +41,7 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 
 ## État actuel
 
-- Fonctionnalités livrées : connexion, invitations (joueur et organisateur), demandes d'adhésion, séances et présences avec date limite, liste d'attente, équipes partagées, noms d'équipes (réservés au staff), matchs et statistiques, sauvegardes et restauration, rôles et quotas, liste des ligues pour le super admin, liens directs `#ligue=<id>&onglet=<tab>`, lien « Ma fiche » dans l'en-tête, style de ligue (« Pick-up » seulement pour l'instant, « Plusieurs équipes » est réservé pour plus tard).
+- Fonctionnalités livrées : connexion, invitations (joueur et organisateur), demandes d'adhésion, séances et présences avec date limite, liste d'attente, équipes partagées, noms d'équipes (réservés au staff), matchs et statistiques, sauvegardes et restauration, rôles et quotas, liste des ligues pour le super admin, liens directs `#ligue=<id>&onglet=<tab>`, navigation (barre d'onglets en bas sur mobile, menu latéral sur grand écran ; Mes ligues, Ma fiche, Feuille de route et Déconnexion dans le menu), style de ligue (« Pick-up » seulement pour l'instant, « Plusieurs équipes » est réservé pour plus tard).
 - Page d'accueil non connecté : présentation bêta sur invitation, contact, connexion au-dessus.
 - Connexion : courriel et mot de passe seulement pour la bêta. Session persistante. Pas d'Instagram ni de Facebook. Google possible plus tard.
 

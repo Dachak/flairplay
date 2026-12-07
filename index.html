@@ -84,7 +84,7 @@
 </main>
 </div>
 <div id="view-home" class="hidden">
-<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><span class="top-links"><a href="#" class="rm-top" onclick="event.preventDefault();showRoadmap()">Feuille de route</a><a href="#" class="rm-top" onclick="event.preventDefault();showMyFiche()">Ma fiche</a><a href="#" class="rm-top" onclick="event.preventDefault();signOut()">Déconnexion</a></span></header>
+<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><button class="menu-btn" onclick="toggleMenu(true)" aria-label="Ouvrir le menu"><span class="ico" data-ico="menu"></span></button></header>
 <main>
   <section id="home-list">
     <div class="row" style="justify-content:space-between;margin:6px 0 14px"><h2 class="rm-title" style="margin:0">Mes ligues</h2><span class="row" style="margin:0;gap:8px"><button class="small hidden" id="btn-invit-admin" onclick="showHomeInvit()">Invitations admin</button><button class="btn hidden" id="btn-new-league" onclick="showCreate()">+ Créer une ligue</button></span></div>
@@ -187,7 +187,9 @@
   </section>
 </main>
 </div>
-<div id="view-roadmap" class="hidden"><main>
+<div id="view-roadmap" class="hidden">
+<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><button class="menu-btn" onclick="toggleMenu(true)" aria-label="Ouvrir le menu"><span class="ico" data-ico="menu"></span></button></header>
+<main>
 <section id="tab-roadmap">
   <a href="#" class="txt-link" style="color:var(--muted);text-decoration:none" onclick="event.preventDefault();goBack()">← Retour</a>
   <h2 class="rm-title">Feuille de route de <span class="app-name">Flair Play</span></h2>
@@ -250,15 +252,15 @@
 </section>
 </main></div>
 <div id="view-league" class="hidden">
-<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><span class="top-links"><a href="#" class="rm-top" onclick="event.preventDefault();showHome()">Mes ligues</a><a href="#" class="rm-top" onclick="event.preventDefault();showRoadmap()">Feuille de route</a><a href="#" class="rm-top" onclick="event.preventDefault();showMyFiche()">Ma fiche</a></span></header>
+<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><button class="menu-btn" onclick="toggleMenu(true)" aria-label="Ouvrir le menu"><span class="ico" data-ico="menu"></span></button></header>
 <div id="support-banner" class="card warn hidden" style="margin:10px 16px 0"></div>
 <nav>
-  <button data-tab="joueurs" class="on">Joueurs</button>
-  <button data-tab="presences">Présences</button>
-  <button data-tab="equipes">Équipes</button>
-  <button data-tab="match">Match</button>
-  <button data-tab="stats">Stats</button>
-  <button data-tab="acces" id="nav-acces" class="hidden">Accès<span id="acces-badge" class="badge hidden"></span></button>
+  <button data-tab="joueurs" class="on"><span class="ico" data-ico="joueurs"></span><span>Joueurs</span></button>
+  <button data-tab="presences"><span class="ico" data-ico="presences"></span><span>Présences</span></button>
+  <button data-tab="equipes"><span class="ico" data-ico="equipes"></span><span>Équipes</span></button>
+  <button data-tab="match"><span class="ico" data-ico="match"></span><span>Match</span></button>
+  <button data-tab="stats"><span class="ico" data-ico="stats"></span><span>Stats</span></button>
+  <button data-tab="acces" class="nav-acces hidden"><span class="ico" data-ico="acces"></span><span>Accès</span><span class="badge acces-badge hidden"></span></button>
 </nav>
 <main>
 
@@ -526,6 +528,30 @@
 
 </main>
 </div>
+
+<!-- Navigation : menu latéral (grand écran) ou tiroir ouvert par le bouton menu (mobile) -->
+<div id="sn-backdrop" class="sn-backdrop" onclick="toggleMenu(false)"></div>
+<aside id="sidenav" class="sidenav" aria-label="Menu">
+  <div class="sn-brand"><span class="puck"></span><span class="app-name">Flair Play</span>
+    <button class="sn-close" onclick="toggleMenu(false)" aria-label="Fermer le menu"><span class="ico" data-ico="fermer"></span></button></div>
+  <div class="sn-who" data-who></div>
+  <div class="sn-league">
+    <div class="sn-league-name" id="sn-league-name"></div>
+    <button class="sn-item" data-tab="joueurs"><span class="ico" data-ico="joueurs"></span><span>Joueurs</span></button>
+    <button class="sn-item" data-tab="presences"><span class="ico" data-ico="presences"></span><span>Présences</span></button>
+    <button class="sn-item" data-tab="equipes"><span class="ico" data-ico="equipes"></span><span>Équipes</span></button>
+    <button class="sn-item" data-tab="match"><span class="ico" data-ico="match"></span><span>Match</span></button>
+    <button class="sn-item" data-tab="stats"><span class="ico" data-ico="stats"></span><span>Stats</span></button>
+    <button class="sn-item nav-acces hidden" data-tab="acces"><span class="ico" data-ico="acces"></span><span>Accès</span><span class="badge acces-badge hidden"></span></button>
+  </div>
+  <div class="sn-links">
+    <button class="sn-item" onclick="menuGo('home')"><span class="ico" data-ico="ligues"></span><span>Mes ligues</span></button>
+    <button class="sn-item" onclick="menuGo('fiche')"><span class="ico" data-ico="fiche"></span><span>Ma fiche</span></button>
+    <button class="sn-item" onclick="menuGo('roadmap')"><span class="ico" data-ico="route"></span><span>Feuille de route</span></button>
+    <button class="sn-item sn-out" onclick="menuGo('out')"><span class="ico" data-ico="sortir"></span><span>Déconnexion</span></button>
+  </div>
+</aside>
+
 
 
 <script src="app.js" defer></script>

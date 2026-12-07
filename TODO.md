@@ -16,7 +16,6 @@ Chaque élément devient une branche quand David décide de s'y mettre.
 
 ## Améliorations
 
-- [ ] **Design de la navigation** (mobile et ordinateur) : revoir la barre d'onglets (Joueurs, Présences, Équipes, Match, Stats, Accès) et l'en-tête pour qu'ils soient plus clairs et agréables sur les deux formats.
 - [ ] **Places d'un match** : deux joueurs qui répondent « oui » au même instant peuvent dépasser le nombre de places de un (`repondre_presence` ne verrouille pas la séance). Correctif SQL simple (`for update`).
 - [ ] Découper `app.js` en modules par fonctionnalité.
 

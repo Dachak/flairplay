@@ -193,11 +193,40 @@ const fmt = n => Number(n).toLocaleString('fr-CA',{maximumFractionDigits:1});
 const sortEntries = arr => [...arr].sort((a,b)=> POS.indexOf(a.role)-POS.indexOf(b.role) || cv(pById(b.id).ratings[b.role])-cv(pById(a.id).ratings[a.role]));
 
 /* ---------- navigation ---------- */
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+// Icônes SVG (tracés inspirés de Feather Icons, licence MIT), insérées dans chaque élément [data-ico]
+const ICONES = {
+  joueurs: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  presences: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  equipes: '<path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7m0-18H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7m0-18v18"/>',
+  match: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  stats: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  acces: '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+  ligues: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  fiche: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  route: '<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>',
+  sortir: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  menu: '<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>',
+  fermer: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
+};
+document.querySelectorAll('[data-ico]').forEach(el => {
+  el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[el.dataset.ico] || ''}</svg>`;
+});
+// Menu : tiroir sur mobile (bouton ☰), toujours visible sur grand écran (CSS)
+window.toggleMenu = open => { document.body.classList.toggle('menu-ouvert', !!open); };
+document.addEventListener('keydown', e => { if(e.key === 'Escape') toggleMenu(false); });
+window.menuGo = dest => {
+  toggleMenu(false);
+  if(dest === 'home') showHome();
+  else if(dest === 'fiche') showMyFiche();
+  else if(dest === 'roadmap') showRoadmap();
+  else if(dest === 'out') signOut();
+};
+// Onglets de la ligue : barre du bas (mobile) et menu latéral (grand écran) partagent data-tab
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { toggleMenu(false); showTab(b.dataset.tab); });
 function showTab(t){
   if(t !== 'roadmap') setDeepLink(t);
   ['joueurs','presences','equipes','match','stats','acces'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===t));
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab===t));
   document.querySelector('.lg-card').classList.toggle('hidden', t==='roadmap'); // pas de carte ligue sur la feuille de route
   if(t==='roadmap') renderSugg();
   if(t==='joueurs' && currentLeague) loadLeaguePlayers().then(ok => { if(ok) renderPlayers(); });
@@ -1374,7 +1403,13 @@ let badgeTimer = null;
 let editingLeagueId = null;     // id de la ligue en cours de modification, sinon null
 let editingFromLeague = false;
 const say = (id, text, ok) => { const el = $(id); el.textContent = text; el.className = 'msg ' + (ok ? 'msg-ok' : 'msg-err'); };
-function showView(v){ ['view-auth','view-home','view-league','view-roadmap'].forEach(id => $(id).classList.toggle('hidden', id!=='view-'+v)); }
+function showView(v){
+  ['view-auth','view-home','view-league','view-roadmap'].forEach(id => $(id).classList.toggle('hidden', id!=='view-'+v));
+  // connecte : menu latéral sur grand écran ; vue-ligue : onglets de la ligue dans le menu et barre du bas
+  document.body.classList.toggle('connecte', v !== 'auth');
+  document.body.classList.toggle('vue-ligue', v === 'league');
+  toggleMenu(false);
+}
 function showOnlyCard(id){ ['auth-card','reset-card','org-card','join-card','wait-card'].forEach(x => $(x).classList.toggle('hidden', x!==id)); }
 function clearInviteUrl(){ try{ history.replaceState(null, '', location.pathname); }catch(e){} }
 
@@ -1880,11 +1915,12 @@ window.openLeague = async id => {
   S = freshState(); load();
   formSel = {forces:[], faiblesses:[]}; swapSel = null; pending = null; finishArmed = null;
   $('lg-name').textContent = l.name;
+  $('sn-league-name').textContent = l.name;
   $('lg-badge').textContent = l.cible;
   $('lg-range').textContent = l.min + ' à ' + l.max;
   $('lg-desc').textContent = l.description || '';
   $('lg-logo').innerHTML = l.logo ? `<img src="${l.logo}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">` : DEFAULT_LOGO;
-  $('nav-acces').classList.toggle('hidden', !isStaff());
+  document.querySelectorAll('.nav-acces').forEach(el => el.classList.toggle('hidden', !isStaff()));
   $('btn-edit-league').classList.toggle('hidden', !isAdmin());
   $('btn-open-form').classList.toggle('hidden', !isStaff());
   // Tri par cote : réservé à ceux qui voient les cotes (sinon l'ordre révélerait le classement)
@@ -1941,8 +1977,7 @@ async function updateAccessBadge(){
   const { count, error } = await sb.from('join_requests').select('id', { count: 'exact', head: true })
     .eq('league_id', currentLeague.id).eq('etat', 'en_attente');
   if(error) return;
-  const b = $('acces-badge');
-  b.textContent = count; b.classList.toggle('hidden', !count);
+  document.querySelectorAll('.acces-badge').forEach(b => { b.textContent = count; b.classList.toggle('hidden', !count); });
 }
 async function loadRequests(){
   if(!isStaff()) return;
