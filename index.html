@@ -18,7 +18,7 @@
     <input id="a-email" type="email" autocomplete="username">
     <label>Mot de passe (8 caractères minimum)</label>
     <input id="a-pass" type="password" autocomplete="current-password">
-    <div class="row" style="margin-top:14px">
+    <div class="actions" style="margin-top:14px">
       <button class="btn" onclick="signIn()">Se connecter</button>
       <button class="small hidden" id="btn-signup" onclick="signUp()">Créer mon compte</button>
     </div>
@@ -365,7 +365,7 @@
     <div id="pick-faiblesses" style="display:flex;flex-wrap:wrap;gap:4px"></div>
     <input id="f-forces" hidden>
     <input id="f-faiblesses" hidden>
-    <div class="row" style="margin-top:12px">
+    <div class="actions">
       <button class="btn" id="f-save">Ajouter</button>
       <button class="btn ghost" id="f-cancel">Annuler</button>
     </div>
@@ -389,10 +389,10 @@
     <button class="seg" id="seg-rem" onclick="setStatutView('Remplaçant')">Remplaçants</button>
   </div>
   <div id="player-list"></div>
-  <div class="card" style="margin-top:16px">
+  <div class="card hidden" id="sauv-card" style="margin-top:16px">
     <h3>Sauvegarde</h3>
     <div class="muted" style="margin-bottom:10px">Télécharge toutes tes données (joueurs, équipes, pointage) dans un fichier, puis recharge-le sur un autre appareil ou plus tard.</div>
-    <div class="row">
+    <div class="actions">
       <button class="btn" id="btn-export">Exporter la ligue</button>
       <button class="btn ghost" id="btn-export-players">Exporter les joueurs</button>
       <button class="btn ghost" id="btn-import">Importer un fichier</button>

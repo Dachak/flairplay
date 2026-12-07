@@ -377,8 +377,8 @@ function renderPlayers(){
       ${(isStaff() || isSuperAdmin) && p.contacts ? `<div class="muted" style="font-size:14px;margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
         ${p.contacts.telephone ? '☎ ' + esc(p.contacts.telephone) + '<br>' : ''}${p.contacts.courriel ? '✉ ' + esc(p.contacts.courriel) + '<br>' : ''}
         Urgence : ${esc(p.contacts.urgence_nom || '—')}${p.contacts.urgence_tel ? ' · ' + esc(p.contacts.urgence_tel) : ''}</div>` : ''}
-      <div class="row" style="justify-content:flex-end;margin-top:10px">
-        ${isAdmin() && p.userId ? `<button class="small" onclick="toggleSousAdmin('${p.id}', ${p.role === 'sous_admin'})">${p.role === 'sous_admin' ? 'Retirer Assistant' : 'Nommer Assistant'}</button>` : ''}
+      <div class="actions">
+        ${isAdmin() && p.userId ? `<button class="small ${p.role === 'sous_admin' ? 'btn-jaune-contour' : 'btn-jaune'}" onclick="toggleSousAdmin('${p.id}', ${p.role === 'sous_admin'})">${p.role === 'sous_admin' ? 'Retirer Assistant' : 'Nommer Assistant'}</button>` : ''}
         ${isStaff() ? `<button class="small btn-edit" onclick="editPlayer('${p.id}')">Modifier</button>
         <button class="small btn-del ${confirmDel===p.id?'confirm':''}" onclick="deletePlayer('${p.id}')">${confirmDel===p.id ? 'Confirmer le retrait' : 'Retirer de la ligue'}</button>` : ''}
       </div>
@@ -1276,7 +1276,7 @@ async function restoreBackup(d){
   return lid;
 }
 window.exportBackup = async () => {
-  if(!isAdmin()) return;
+  if(!isSuperAdmin) return;
   $('sauv-msg').textContent = 'Préparation de la sauvegarde…';
   try{
     const data = await buildBackup();
@@ -1293,7 +1293,7 @@ window.exportBackup = async () => {
 $('btn-export').onclick = () => exportBackup();
 // Export des joueurs seulement (format lisible par « Importer un fichier » dans une autre ligue)
 window.exportPlayers = () => {
-  if(!isAdmin()) return;
+  if(!isSuperAdmin) return;
   const data = { app: APP_NAME, version: 1, exportedAt: new Date().toISOString(),
     players: S.players.map(p => ({ name: p.name, sexe: p.sexe || null, statut: statutOf(p), ratings: p.ratings, forces: p.forces, faiblesses: p.faiblesses })) };
   const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
@@ -1329,7 +1329,7 @@ $('imp-file').onchange = e => {
     // Ancien format (joueurs seulement) : ajoutés à la ligue ouverte
     try{
       if(!Array.isArray(d.players)) throw new Error('format');
-      if(!isAdmin()) throw new Error('admin');
+      if(!isSuperAdmin) throw new Error('admin');
       $('sauv-msg').textContent = 'Import en cours…';
       let added = 0, skipped = 0;
       const existing = new Set(S.players.map(p => p.name.trim().toLowerCase()));
@@ -1346,7 +1346,7 @@ $('imp-file').onchange = e => {
       await loadLeaguePlayers(); resetForm(); renderPlayers(); renderTeams();
       $('sauv-msg').textContent = 'Import réussi : ' + added + ' joueur(s) ajouté(s)' + (skipped ? ', ' + skipped + ' ignoré(s) (déjà présents)' : '') + '.';
     }catch(err){
-      $('sauv-msg').textContent = err.message === 'admin' ? 'Seul un admin de la ligue peut importer des joueurs.'
+      $('sauv-msg').textContent = err.message === 'admin' ? 'Seul le super admin peut importer des joueurs.'
         : 'Import impossible : ce fichier n\'est pas une sauvegarde ' + APP_NAME + ' valide, ou une erreur est survenue.';
     }
   };
@@ -1817,9 +1817,9 @@ function renderLigueList(){
       <div class="row" style="gap:12px;flex-wrap:nowrap">${l.logo ? `<img src="${l.logo}" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;flex:0 0 48px">` : ''}<div class="lg-name" style="font-size:19px">${esc(l.name)}</div></div>
       <div class="muted" style="margin:8px 0">Niveau cible <b style="color:var(--text)">${esc(l.cible)}</b> · Calibres <b style="color:var(--text)">${esc(l.min)} à ${esc(l.max)}</b> · ${badge(l)}</div>
       <div class="muted" style="font-size:14px;margin-bottom:14px">${esc(l.description || '')}</div>
-      <div class="row" style="justify-content:space-between">
+      <div class="actions">
         <button class="btn" onclick="openLeague('${l.id}')">Ouvrir</button>
-        ${l.role === 'admin' ? `<button class="small" onclick="editLeague('${l.id}')">Modifier</button>` : ''}
+        ${l.role === 'admin' ? `<button class="small btn-edit" onclick="editLeague('${l.id}')">Modifier</button>` : ''}
         ${l.role === 'admin' ? `<button class="small btn-del ${delLeagueArm===l.id?'confirm':''}" onclick="deleteLeague('${l.id}')">${delLeagueArm===l.id ? 'Confirmer la suppression' : 'Supprimer'}</button>` : ''}
       </div>
     </div>`;
@@ -1926,9 +1926,8 @@ window.openLeague = async id => {
   // Tri par cote : réservé à ceux qui voient les cotes (sinon l'ordre révélerait le classement)
   document.querySelectorAll('#sort-mode option[value^="cote_"]').forEach(o => { o.hidden = o.disabled = !voitCotes(); });
   if(!voitCotes() && sortMode.startsWith('cote_')){ sortMode = 'nom'; $('sort-mode').value = 'nom'; }
-  $('btn-import').classList.toggle('hidden', !isAdmin());
-  $('btn-export').classList.toggle('hidden', !isAdmin());
-  $('btn-export-players').classList.toggle('hidden', !isAdmin());
+  // Sauvegarde (exports, import) : réservée au super admin
+  $('sauv-card').classList.toggle('hidden', !isSuperAdmin);
   clearInterval(badgeTimer); badgeTimer = setInterval(refreshLeague, 60000);
   updateAccessBadge();
   showView('league'); showTab('joueurs');
