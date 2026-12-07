@@ -241,3 +241,69 @@
     nav{display:none}
     .menu-btn,.sn-close,.sn-backdrop{display:none !important}
   }
+  /* ---------- Boutons : une seule taille partout (hauteur, texte) ---------- */
+  button.btn, button.small{min-height:44px;padding:10px 16px;font-size:15px;font-weight:700;border-radius:12px;line-height:1.2}
+  /* Rangée de boutons d'action : chacun prend une part égale de la largeur */
+  .actions{display:flex;gap:8px;margin-top:12px}
+  .actions > button{flex:1 1 0;min-width:0}
+  button.btn-jaune{background:var(--warn);color:#1a1200;border:1px solid var(--warn)}
+  button.btn-jaune-contour{background:transparent;color:var(--warn);border:1px dashed var(--warn)}
+  button.btn-vert{background:#16a34a;color:#fff;border:1px solid #16a34a}
+  button.btn-rouge{background:#dc2626;color:#fff;border:1px solid #dc2626}
+  button:disabled{opacity:.45;cursor:default}
+  .pres-manuel > summary{font-size:15px;font-weight:700;color:var(--text);padding:2px 0}
+  /* Match : lignes de but avec Modifier / Supprimer */
+  .but-row{display:flex;align-items:center;gap:8px;padding:4px 0}
+  .but-txt{flex:1;min-width:0}
+  .but-btns{display:flex;gap:6px;flex-shrink:0}
+  button.mini{min-height:32px;padding:4px 10px;font-size:13px;font-weight:700;border-radius:8px;border:1px solid var(--line);background:var(--surface2);color:var(--text);cursor:pointer}
+  button.mini.rouge{background:rgba(220,38,38,.14);border-color:#dc2626;color:#f87171}
+  .log-edit{border:1px solid var(--ice);border-radius:12px;padding:10px 12px}
+  .fin-match{margin-top:44px}
+  /* Matchs terminés : tableau de score et buts par équipe */
+  .hist{padding:14px 0;border-bottom:1px solid var(--line)}
+  .hist:last-child{border-bottom:none}
+  .hist-date{font-size:12px;color:var(--muted);text-align:center;margin-bottom:6px}
+  .hist-score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;background:var(--surface2)}
+  .hist-eq{font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hist-score .hist-a{text-align:right}
+  .hist-a{color:var(--a)} .hist-b{color:var(--b)}
+  .hist-eq.perd{opacity:.55}
+  .hist-pts{font-size:30px;font-weight:900;line-height:1;white-space:nowrap;color:var(--text)}
+  .hist-sep{margin:0 10px;font-weight:400;color:var(--muted)}
+  .hist.log-edit{padding:12px;margin:8px 0}
+  .hist-buts{margin-top:10px;font-size:13px}
+  .hist-but{display:flex;align-items:flex-start;gap:8px;padding:5px 0;line-height:1.35;border-bottom:1px dashed var(--line)}
+  .hist-but:last-child{border-bottom:none}
+  .hist-pastille{width:8px;height:8px;border-radius:50%;margin-top:5px;flex-shrink:0}
+  .hist-bg-a{background:var(--a)} .hist-bg-b{background:var(--b)}
+  .hist-but-txt{flex:1;min-width:0}
+  .hist-cumul{flex-shrink:0;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+  .hist-cumul .fort{font-weight:900}
+  .hist-titre{font-size:14px;font-weight:800;text-align:center;color:var(--text)}
+  .hist-titre + .hist-date{margin-top:2px}
+  .pres-date{margin-bottom:10px}
+  a.sn-item{text-decoration:none}
+  /* Accueil non connecté : présentation bêta et contact */
+  .beta-card{text-align:left}
+  .beta-pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.3px;background:rgba(245,185,66,.18);color:var(--warn);border:1px solid var(--warn)}
+  .beta-card .rm-title{margin:10px 0 8px}
+  .beta-card p{line-height:1.55;margin:0 0 10px}
+  a.btn-lien{display:flex;align-items:center;justify-content:center;flex:1;min-height:44px;padding:10px 16px;border-radius:12px;background:var(--ice);color:#06213a;font-size:15px;font-weight:700;text-decoration:none}
+  .beta-mail{text-align:center;font-size:13px;margin-top:8px}
+  /* Partage des équipes : visible aussi pour le super admin en lecture seule */
+  #tab-equipes.readonly #share-box button{display:inline-block}
+  #share-box{margin-top:6px}
+  /* Équipes : côte à côte (empilées seulement sous 360 px) ; les colonnes ne débordent pas */
+  .teams{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .team{min-width:0}
+  @media (max-width:359px){ .teams{grid-template-columns:minmax(0,1fr)} }
+  /* Boutons ⇄ et ✕ des joueurs : compacts (exception à la taille unique des boutons) */
+  .team .member button.small{height:32px;min-height:32px;padding:0 9px;font-size:13px;border-radius:8px}
+  /* Menu de position : même hauteur que les boutons ⇄ et ✕, aligné avec eux */
+  .team .member select{height:32px;margin-top:0;border-radius:8px}
+  /* Téléphone : chaque joueur sur deux lignes dans sa colonne (nom, puis position et boutons) */
+  @media (max-width:600px){
+    .team .member > .row{flex-wrap:wrap !important;row-gap:4px}
+    .team .member .n{flex:1 1 100%;min-width:0}
+  }
