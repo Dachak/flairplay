@@ -294,3 +294,7 @@
   /* Partage des équipes : visible aussi pour le super admin en lecture seule */
   #tab-equipes.readonly #share-box button{display:inline-block}
   #share-box{margin-top:6px}
+  /* Équipes : colonnes qui ne débordent pas ; empilées sur téléphone */
+  .teams{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .team{min-width:0}
+  @media (max-width:600px){ .teams{grid-template-columns:minmax(0,1fr)} }
