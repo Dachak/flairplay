@@ -487,6 +487,8 @@ function slotGrid(key){
   return grid;
 }
 function countRole(key, role){ return S[key].filter(e=>e.role===role).length; }
+// Abréviations du menu de position dans les équipes (la valeur enregistrée reste le nom complet)
+const POS_ABR = { 'Attaquant': 'Att', 'Défenseur': 'Déf', 'Gardien': 'Gar' };
 function rowHTML(e, key){
   const p = pById(e.id); const other = key==='A' ? 'B' : 'A';
   const sel = (swapSel && swapSel.id===p.id ? ' sel' : '') + (animIds.has(p.id) ? ' swap-anim' : '');
@@ -494,7 +496,7 @@ function rowHTML(e, key){
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
       <div class="n">${esc(p.name)}${p.ratings[e.role] ? ` <span class="muted">· ${p.ratings[e.role]}</span>` : ''}</div>
       <div class="row" style="gap:4px;flex-wrap:nowrap">
-        <select onclick="event.stopPropagation()" onchange="setRole('${p.id}','${key}',this.value)" style="width:auto;padding:4px 6px;font-size:12px">${posesOf(p).map(pos=>`<option ${pos===e.role?'selected':''}>${pos}</option>`).join('')}</select>
+        <select onclick="event.stopPropagation()" onchange="setRole('${p.id}','${key}',this.value)" style="width:auto;padding:4px 6px;font-size:12px">${posesOf(p).map(pos=>`<option value="${pos}" ${pos===e.role?'selected':''}>${POS_ABR[pos] || pos}</option>`).join('')}</select>
         <button class="small" onclick="event.stopPropagation();toggleSel('${p.id}','${key}')" title="Échanger">⇄</button>
         <button class="small danger" onclick="event.stopPropagation();moveTo('${p.id}',null)" title="Remettre dans non assignés">✕</button>
       </div>
