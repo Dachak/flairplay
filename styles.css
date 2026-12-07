@@ -291,3 +291,6 @@
   .beta-card p{line-height:1.55;margin:0 0 10px}
   a.btn-lien{display:flex;align-items:center;justify-content:center;flex:1;min-height:44px;padding:10px 16px;border-radius:12px;background:var(--ice);color:#06213a;font-size:15px;font-weight:700;text-decoration:none}
   .beta-mail{text-align:center;font-size:13px;margin-top:8px}
+  /* Partage des équipes : visible aussi pour le super admin en lecture seule */
+  #tab-equipes.readonly #share-box button{display:inline-block}
+  #share-box{margin-top:6px}

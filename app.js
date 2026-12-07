@@ -887,6 +887,7 @@ function renderPresences(){
 
 function renderTeams(){
   $('tab-equipes').classList.toggle('readonly', !isStaff());
+  $('share-box').classList.toggle('hidden', !(isStaff() || isSuperAdmin));
   $('teams-ro').textContent = isStaff() ? '' : 'Lecture seule : seul le capitaine ou un assistant modifie les équipes.';
   const d = Math.abs(sumCote(S.A) - sumCote(S.B));
   $('diff').innerHTML = !voitCotes() ? ''
@@ -1349,6 +1350,104 @@ window.confirmGoal = async () => {
   await enregistrerScore();
   pending = null; renderMatch();
 };
+/* ---------- Partager les équipes en image ---------- */
+// Image dessinée exprès pour Messenger : noms et positions seulement, jamais de cote (règle v19)
+function imageEquipes(){
+  const W = 1080, PAD = 48, GAP = 32, COL = (W - PAD * 2 - GAP) / 2;
+  const C = { fond:'#0b1420', carte:'#132033', ligne:'#26405f', texte:'#eaf2fb', gris:'#8ea6c2', A:'#3b82f6', B:'#ef4444' };
+  const POLICE = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const nom = e => (pById(e.id) && pById(e.id).name) || 'Joueur retiré';
+  const sections = key => {
+    const g = slotGrid(key);
+    const n = arr => arr.filter(Boolean).map(nom);
+    return [
+      ['Ligne 1', n(g.Attaquant.slice(0, 3))],
+      ['Ligne 2', n(g.Attaquant.slice(3, 6))],
+      ['Défense · paire 1', n(g['Défenseur'].slice(0, 2))],
+      ['Défense · paire 2', n(g['Défenseur'].slice(2, 4))],
+      ['Gardien', n(g.Gardien)],
+      ['En surplus', S[key].filter(e => e.slot == null).map(nom)]
+    ].filter(([, noms]) => noms.length);
+  };
+  const eq = { A: sections('A'), B: sections('B') };
+  // Hauteur : en-tête + bandeau d'équipe + sections (titre + une ligne par nom)
+  const H_TITRE = 30, H_NOM = 40, ESP = 18;
+  const hauteurCol = secs => secs.reduce((h, [, noms]) => h + H_TITRE + noms.length * H_NOM + ESP, 0);
+  const HAUT = 170, BANDEAU = 64, PIED = 70;
+  const H = HAUT + BANDEAU + 24 + Math.max(hauteurCol(eq.A), hauteurCol(eq.B), H_NOM) + PIED;
+
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  const arrondi = (px, py, w, h, r) => { x.beginPath(); x.moveTo(px + r, py); x.arcTo(px + w, py, px + w, py + h, r);
+    x.arcTo(px + w, py + h, px, py + h, r); x.arcTo(px, py + h, px, py, r); x.arcTo(px, py, px + w, py, r); x.closePath(); };
+  const couper = (txt, max) => { if(x.measureText(txt).width <= max) return txt;
+    while(txt.length > 1 && x.measureText(txt + '…').width > max) txt = txt.slice(0, -1); return txt + '…'; };
+
+  x.fillStyle = C.fond; x.fillRect(0, 0, W, H);
+  // En-tête : application et ligue, puis le match
+  x.fillStyle = '#7fd3ff'; x.beginPath(); x.arc(PAD + 9, 62, 9, 0, Math.PI * 2); x.fill();
+  x.textBaseline = 'middle'; x.fillStyle = C.gris; x.font = `600 26px ${POLICE}`;
+  x.fillText(couper('Flair Play · ' + ($('lg-name').textContent || ''), W - PAD * 2 - 30), PAD + 30, 62);
+  x.fillStyle = C.texte; x.font = `800 42px ${POLICE}`;
+  const titre = currentSeance ? (currentSeance.nom || 'Match') + (currentSeance.debut ? ' · ' + fmtDT(currentSeance.debut) : '') : 'Équipes';
+  x.fillText(couper(titre, W - PAD * 2), PAD, 122);
+
+  ['A', 'B'].forEach((k, i) => {
+    const px = PAD + i * (COL + GAP);
+    let py = HAUT;
+    // Bandeau coloré avec le nom de l'équipe
+    x.fillStyle = C[k]; arrondi(px, py, COL, BANDEAU, 16); x.fill();
+    x.fillStyle = '#ffffff'; x.font = `800 32px ${POLICE}`;
+    x.fillText(couper(S.names[k] || ('Équipe ' + k), COL - 40), px + 20, py + BANDEAU / 2);
+    py += BANDEAU + 24;
+    eq[k].forEach(([sec, noms]) => {
+      x.fillStyle = C.gris; x.font = `700 22px ${POLICE}`;
+      x.fillText(sec.toUpperCase(), px + 4, py + H_TITRE / 2); py += H_TITRE;
+      noms.forEach(n => {
+        x.fillStyle = C[k]; x.beginPath(); x.arc(px + 12, py + H_NOM / 2, 6, 0, Math.PI * 2); x.fill();
+        x.fillStyle = C.texte; x.font = `600 30px ${POLICE}`;
+        x.fillText(couper(n, COL - 40), px + 30, py + H_NOM / 2); py += H_NOM;
+      });
+      py += ESP;
+    });
+    if(!eq[k].length){ x.fillStyle = C.gris; x.font = `600 28px ${POLICE}`; x.fillText('Aucun joueur', px + 4, py + H_NOM / 2); }
+  });
+  // Pied de page
+  x.strokeStyle = C.ligne; x.lineWidth = 2; x.beginPath(); x.moveTo(PAD, H - PIED + 10); x.lineTo(W - PAD, H - PIED + 10); x.stroke();
+  x.fillStyle = C.gris; x.font = `500 22px ${POLICE}`; x.fillText('flairplay.dweb.ca', PAD, H - PIED / 2 + 6);
+  return cv;
+}
+// Conversion synchrone : le partage doit rester dans le même geste de l'utilisateur (exigence de Safari sur iPhone)
+function dataUrlVersBlob(url){
+  const bin = atob(url.split(',')[1]); const u8 = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Blob([u8], { type: 'image/png' });
+}
+// Téléphone : feuille de partage (Messenger) ; ordinateur : copie de l'image ; sinon : téléchargement
+window.partagerEquipes = async () => {
+  if(!(isStaff() || isSuperAdmin)) return;
+  if(!S.A.length && !S.B.length) return say('share-msg', 'Forme d’abord les équipes.', false);
+  const blob = dataUrlVersBlob(imageEquipes().toDataURL('image/png'));
+  const nomFichier = 'equipes-' + (currentSeance?.date_seance || 'match') + '.png';
+  const fichier = new File([blob], nomFichier, { type: 'image/png' });
+  const tactile = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  if(tactile && navigator.canShare && navigator.canShare({ files: [fichier] })){
+    try{ await navigator.share({ files: [fichier], title: 'Équipes' }); say('share-msg', 'Image prête : choisis la conversation Messenger.', true); return; }
+    catch(e){ if(e.name === 'AbortError') return; }
+  }
+  if(navigator.clipboard && window.ClipboardItem){
+    try{
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return say('share-msg', 'Image copiée : colle-la (Ctrl+V) dans la conversation Messenger.', true);
+    }catch(e){}
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = nomFichier; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  say('share-msg', 'Image téléchargée : ajoute-la à la conversation Messenger.', true);
+};
+
 /* ---------- sauvegarde ---------- */
 // Sauvegarde complète de la ligue ouverte (lue dans la base)
 async function buildBackup(){
