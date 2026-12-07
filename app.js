@@ -691,7 +691,8 @@ function renderWaitlist(){
       ? `<button class="small btn-nowrap" onclick="placerJoueur('${p.id}','confirme')">Confirmer</button>`
       : e.key === 'conf' ? `<button class="small btn-nowrap" title="Retirer de l’équipe : le joueur retourne dans Disponibles" onclick="placerJoueur('${p.id}','retirer')">Retirer</button>` : '';
     // Une ligne compacte par joueur. L'état est déjà donné par l'onglet ; on garde seulement le rang dans Disponibles.
-    const rang = e.key === 'att' ? `<span class="pill">n° ${rangAttente(p.id)}</span>` : '';
+    // Rang dans Disponibles : visible par le capitaine, les assistants et le super admin seulement
+    const rang = e.key === 'att' && (admin || isSuperAdmin) ? `<span class="pill">n° ${rangAttente(p.id)}</span>` : '';
     return `<div class="pres-row">
       <div class="pres-who"><span class="pres-name">${esc(p.name)}</span><span class="pill statut-${statutOf(p) === 'Remplaçant' ? 'rem' : 'reg'}">${statutOf(p)}</span>${rang}</div>${btn}
     </div>`;
