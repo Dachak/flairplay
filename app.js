@@ -221,6 +221,7 @@ window.menuGo = dest => {
   if(dest === 'home') showHome();
   else if(dest === 'fiche') showMyFiche();
   else if(dest === 'roadmap') showRoadmap();
+  else if(dest === 'contact') showContact();
   else if(dest === 'out') signOut();
 };
 // Onglets de la ligue : barre du bas (mobile) et menu latéral (grand écran) partagent data-tab
@@ -1730,12 +1731,22 @@ async function loadAllLeagues(){
       </div>`).join('')
     : '<div class="card muted">Aucune ligue créée par un autre admin pour l’instant.</div>');
 }
+// Sections de la vue « Mes ligues » : une seule visible à la fois
+function showHomeSection(id){
+  ['home-list','home-create','home-invit','home-fiche','home-contact'].forEach(x => $(x).classList.toggle('hidden', x !== id));
+}
+// Page Contact : même texte que la présentation de l'accueil (une seule source, #beta-card)
+window.showContact = () => {
+  showView('home');
+  showHomeSection('home-contact');
+  $('contact-card').innerHTML = $('beta-card').innerHTML;
+  window.scrollTo(0, 0);
+};
 /* ---------- Invitations admin (super admin) ---------- */
 window.showHomeInvit = async () => {
   if(!isSuperAdmin) return;
   showView('home');
-  $('home-list').classList.add('hidden'); $('home-create').classList.add('hidden'); $('home-fiche').classList.add('hidden');
-  $('home-invit').classList.remove('hidden');
+  showHomeSection('home-invit');
   loadAdminInvites(); loadAdmins();
 };
 window.createAdminInvite = async () => {
@@ -1882,7 +1893,7 @@ async function saveContacts(playerId, pre){
 window.showMyFiche = async () => {
   currentLeague = null; KEY = null;
   showView('home');
-  $('home-list').classList.add('hidden'); $('home-create').classList.add('hidden'); $('home-invit').classList.add('hidden'); $('home-fiche').classList.remove('hidden');
+  showHomeSection('home-fiche');
   const { data, error } = await sb.from('players').select('id,name,sexe,ratings,forces,faiblesses').eq('user_id', currentUser.id).maybeSingle();
   if(error) return say('mf-msg', 'Erreur : ' + error.message, false);
   myFiche = data;
@@ -1920,14 +1931,14 @@ async function showHome(){
   loadAllLeagues();
   currentLeague = null; KEY = null; editingLeagueId = null;
   showView('home');
-  $('home-list').classList.remove('hidden'); $('home-create').classList.add('hidden'); $('home-invit').classList.add('hidden'); $('home-fiche').classList.add('hidden');
+  showHomeSection('home-list');
   await loadMyLeagues();
 }
 function showCreate(){
   if(!canCreateLeague()) return say('home-msg', 'Tu as atteint ton nombre de ligues permises. Demande au super admin d’en augmenter le nombre.', false);
   editingLeagueId = null;
   $('c-title').textContent = 'Créer une ligue'; $('c-submit').textContent = 'Créer la ligue';
-  showView('home'); $('home-list').classList.add('hidden'); $('home-create').classList.remove('hidden'); $('home-invit').classList.add('hidden'); $('home-fiche').classList.add('hidden');
+  showView('home'); showHomeSection('home-create');
   resetCreateForm();
 }
 function showRoadmap(){ showView('roadmap'); renderSugg(); }
@@ -2002,7 +2013,7 @@ window.editLeague = id => {
   if(!l || l.role !== 'admin') return;
   editingLeagueId = id;
   editingFromLeague = !!currentLeague;
-  showView('home'); $('home-list').classList.add('hidden'); $('home-create').classList.remove('hidden');
+  showView('home'); showHomeSection('home-create');
   $('c-title').textContent = 'Modifier la ligue'; $('c-submit').textContent = 'Enregistrer';
   $('c-name').value = l.name; $('c-desc').value = l.description || '';
   document.querySelectorAll('input[name="c-style"]').forEach(r => r.checked = r.value === 'pickup');

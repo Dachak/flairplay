@@ -170,6 +170,10 @@
       <div id="admin-msg" class="msg"></div>
     </div>
   </section>
+  <section id="home-contact" class="hidden">
+    <div class="row" style="justify-content:space-between;margin:6px 0 14px"><h2 class="rm-title" style="margin:0">Contact</h2><a href="#" class="txt-link" style="color:var(--muted);text-decoration:none" onclick="event.preventDefault();goBack()">← Retour</a></div>
+    <div class="card beta-card" id="contact-card"></div>
+  </section>
   <section id="home-fiche" class="hidden">
     <div class="row" style="justify-content:space-between;margin:6px 0 14px"><h2 class="rm-title" id="mf-title" style="margin:0">Ma fiche</h2><a href="#" class="txt-link" style="color:var(--muted);text-decoration:none" onclick="event.preventDefault();showHome()">← Retour</a></div>
     <div class="card">
@@ -561,7 +565,7 @@
   <!-- À propos de l'app : feuille de route et contact (même adresse que sur l'accueil, voir CLAUDE.md) -->
   <div class="sn-links">
     <button class="sn-item" onclick="menuGo('roadmap')"><span class="ico" data-ico="route"></span><span>Feuille de route</span></button>
-    <a class="sn-item" href="mailto:david.chacon@dweb.ca?subject=Flair%20Play" onclick="toggleMenu(false)"><span class="ico" data-ico="courriel"></span><span>Contact</span></a>
+    <button class="sn-item" onclick="menuGo('contact')"><span class="ico" data-ico="courriel"></span><span>Contact</span></button>
   </div>
   <div class="sn-links">
     <button class="sn-item sn-out" onclick="menuGo('out')"><span class="ico" data-ico="sortir"></span><span>Déconnexion</span></button>
