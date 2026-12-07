@@ -1108,8 +1108,17 @@ function renderHistory(){
     const equipe = t => esc(t === 'A' ? x.team_a : x.team_b);
     const ligneBut = e => `${equipe(e.team)} : ${esc(nameOf(e.scorer_id))}${(e.assist_ids||[]).length ? ' (passe : ' + e.assist_ids.map(id => esc(nameOf(id))).join(', ') + ')' : ''}`;
     const enModif = staff && histEdit === x.id;
-    return `<div class="log${enModif ? ' log-edit' : ''}"><b>${esc(x.team_a)} ${x.score_a} – ${x.score_b} ${esc(x.team_b)}</b>
-      <span class="muted"> · ${d}</span>
+    // Tableau de score : équipe A (bleu) à gauche, équipe B (rouge) à droite ; le perdant est estompé
+    const gagnant = x.score_a > x.score_b ? 'A' : x.score_b > x.score_a ? 'B' : null;
+    const nomEq = t => `<span class="hist-eq hist-${t.toLowerCase()}${gagnant && gagnant !== t ? ' perd' : ''}">${equipe(t)}</span>`;
+    const entete = `<div class="hist-date">${d}</div>
+      <div class="hist-score">${nomEq('A')}<span class="hist-pts">${x.score_a}<span class="hist-sep">–</span>${x.score_b}</span>${nomEq('B')}</div>`;
+    // Buts regroupés par équipe, en deux colonnes
+    const colonne = t => { const buts = ev.filter(e => e.team === t);
+      return `<div class="hist-col"><div class="hist-col-h hist-${t.toLowerCase()}">${equipe(t)}</div>${buts.length
+        ? buts.map(e => `<div class="hist-but"><b>${esc(nameOf(e.scorer_id))}</b>${(e.assist_ids||[]).length ? `<span class="muted"> · passe : ${e.assist_ids.map(id => esc(nameOf(id))).join(', ')}</span>` : ''}</div>`).join('')
+        : '<div class="muted">Aucun but</div>'}</div>`; };
+    return `<div class="hist${enModif ? ' log-edit' : ''}">${entete}
       ${enModif ? `
         <div style="margin-top:8px">${ev.length ? ev.map(e => butHTML(ligneBut(e), e.id, x.id)).join('') : '<div class="muted">Aucun but.</div>'}</div>
         <div class="actions">
@@ -1117,7 +1126,7 @@ function renderHistory(){
           <button class="small" onclick="ajouterButTermine('${x.id}','B')">+ But ${equipe('B')}</button>
         </div>
         <div class="actions"><button class="btn" onclick="editerMatchTermine(null)">Fin des modifications</button></div>`
-      : `${ev.length ? `<div class="muted" style="font-size:13px;margin-top:4px">${ev.map(ligneBut).join('<br>')}</div>` : ''}
+      : `<div class="hist-buts">${colonne('A')}${colonne('B')}</div>
         ${staff ? `<div class="actions">
           <button class="small btn-edit" onclick="editerMatchTermine('${x.id}')">Modifier</button>
           <button class="small btn-rouge" onclick="supprimerMatchTermine('${x.id}')">Supprimer</button>

@@ -260,3 +260,19 @@
   button.mini.rouge{background:rgba(220,38,38,.14);border-color:#dc2626;color:#f87171}
   .log-edit{border:1px solid var(--ice);border-radius:12px;padding:10px 12px}
   .fin-match{margin-top:44px}
+  /* Matchs terminés : tableau de score et buts par équipe */
+  .hist{padding:14px 0;border-bottom:1px solid var(--line)}
+  .hist:last-child{border-bottom:none}
+  .hist-date{font-size:12px;color:var(--muted);text-align:center;margin-bottom:6px}
+  .hist-score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;background:var(--surface2)}
+  .hist-eq{font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hist-score .hist-a{text-align:right}
+  .hist-a{color:var(--a)} .hist-b{color:var(--b)}
+  .hist-eq.perd{opacity:.55}
+  .hist-pts{font-size:30px;font-weight:900;line-height:1;white-space:nowrap;color:var(--text)}
+  .hist-sep{margin:0 10px;font-weight:400;color:var(--muted)}
+  .hist-buts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px;font-size:13px}
+  .hist-col-h{font-weight:800;margin-bottom:4px}
+  .hist-but{padding:2px 0;line-height:1.35}
+  .hist.log-edit{padding:12px;margin:8px 0}
+  @media (max-width:420px){ .hist-buts{grid-template-columns:1fr;gap:10px} }
