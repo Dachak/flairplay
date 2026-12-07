@@ -1015,24 +1015,46 @@ function eventFromRow(ev){
 async function loadCurrentMatch(){
   S.matchId = null; S.score = {A:0, B:0}; S.events = [];
   if(!currentSeance) return;
+  // Le plus ancien match en cours fait foi : tous les appareils retombent sur le même
   const { data, error } = await sb.from('matches')
     .select('id,team_a,team_b,score_a,score_b,played_at,match_events(id,team,scorer_id,assist_ids,created_at)')
     .eq('league_id', currentLeague.id).eq('seance_id', currentSeance.id).eq('status', 'en_cours')
-    .order('played_at', {ascending:false}).limit(1);
+    .order('played_at', {ascending:true});
   if(error) return say('seance-msg', 'Erreur match : ' + error.message, false);
   const m = data && data[0];
   if(!m) return;
+  let rows = m.match_events || [];
+  // Deux appareils ont commencé le match en même temps : on regroupe les buts dans le premier et on retire les doubles
+  const doubles = data.slice(1);
+  if(doubles.length && isStaff()){
+    const ids = doubles.map(x => x.id);
+    const { error: e1 } = await sb.from('match_events').update({ match_id: m.id }).in('match_id', ids);
+    if(!e1){
+      await sb.from('matches').delete().in('id', ids);
+      doubles.forEach(x => { rows = rows.concat(x.match_events || []); });
+    }
+  }
   S.matchId = m.id;
   S.names = {A: m.team_a, B: m.team_b};
-  S.score = {A: m.score_a, B: m.score_b};
-  S.events = (m.match_events || []).slice()
+  S.events = rows.slice()
     .sort((a,b) => new Date(a.created_at) - new Date(b.created_at))
     .map(eventFromRow);
+  // Le score suit toujours les buts enregistrés (jamais la mémoire d'un appareil)
+  S.score = scoreDesButs(S.events);
+  if(isStaff() && (S.score.A !== m.score_a || S.score.B !== m.score_b)) await enregistrerScore();
+}
+const scoreDesButs = evs => ({ A: evs.filter(e => e.team === 'A').length, B: evs.filter(e => e.team === 'B').length });
+async function enregistrerScore(){
+  if(!S.matchId) return;
+  const { error } = await sb.from('matches').update({ score_a: S.score.A, score_b: S.score.B }).eq('id', S.matchId);
+  if(error) alert('Erreur : ' + error.message);
 }
 // Crée le match en cours au premier but de la séance
 async function ensureMatch(){
-  if(S.matchId) return true;
   if(!currentSeance){ alert('Crée ou choisis un match dans l’onglet Présences avant de noter le pointage.'); return false; }
+  // Relit la base : le match a peut-être déjà été commencé (ou terminé) sur un autre appareil
+  await loadCurrentMatch();
+  if(S.matchId) return true;
   const id = newUuid();
   const rosters = { A: S.A.map(e => e.id), B: S.B.map(e => e.id) };
   const { error } = await sb.from('matches').insert({
@@ -1050,7 +1072,14 @@ window.finishMatch = async () => {
     renderMatch(); return;
   }
   clearTimeout(finishArmed); finishArmed = null;
-  if(!S.matchId){ renderMatch(); return; }
+  // Relit les buts de tous les appareils avant de terminer : le score affiché est le vrai total
+  await loadCurrentMatch();
+  if(!S.matchId){
+    await loadFinishedMatches(); renderMatch();
+    alert('Aucun match en cours : il a peut-être déjà été terminé sur un autre appareil.');
+    return;
+  }
+  renderMatch();
   // 2e confirmation : fenêtre avec le score final
   if(!confirm(`Terminer le match ?
 
@@ -1190,9 +1219,8 @@ window.supprimerBut = async (evId, matchId) => {
   if(error) return alert('Erreur : ' + error.message);
   if(pending?.editId === evId) pending = null;
   if(matchId){ await recalculerScoreTermine(matchId); renderMatch(); return; }
-  S.events = S.events.filter(e => e.id !== evId);
-  S.score = { A: S.events.filter(e => e.team === 'A').length, B: S.events.filter(e => e.team === 'B').length };
-  await sb.from('matches').update({ score_a: S.score.A, score_b: S.score.B }).eq('id', S.matchId);
+  await loadCurrentMatch();
+  await enregistrerScore();
   renderMatch();
 };
 // Joueurs proposés dans le sélecteur : l'équipe du match en cours, ou l'alignement d'un match terminé
@@ -1281,10 +1309,7 @@ window.confirmGoal = async () => {
     const { error } = await sb.from('match_events').update({ scorer_id: scorer, assist_ids: assists }).eq('id', editId);
     if(error) return alert('Erreur : ' + error.message);
     if(matchId) await loadFinishedMatches();
-    else {
-      const e = S.events.find(x => x.id === editId);
-      if(e) Object.assign(e, { scorerId: scorer, assistIds: [...assists], scorer: nameOf(scorer), assists: assists.map(nameOf) });
-    }
+    else await loadCurrentMatch(); // relit aussi les buts ajoutés par l'autre appareil
     pending = null; renderMatch(); return;
   }
   if(pending.matchId){
@@ -1299,12 +1324,9 @@ window.confirmGoal = async () => {
   const evId = newUuid();
   const { error } = await sb.from('match_events').insert({ id: evId, match_id: S.matchId, team, scorer_id: scorer, assist_ids: assists });
   if(error) return alert('Erreur : ' + error.message);
-  const score = {...S.score, [team]: S.score[team] + 1};
-  const { error: e2 } = await sb.from('matches').update({ score_a: score.A, score_b: score.B }).eq('id', S.matchId);
-  if(e2) return alert('Erreur : ' + e2.message);
-  S.score = score;
-  S.events.push({ id: evId, team, scorerId: scorer, assistIds: assists, scorer: nameOf(scorer), assists: assists.map(nameOf),
-    time: new Date().toLocaleTimeString('fr-CA', {hour:'2-digit', minute:'2-digit'}) });
+  // Relit tous les buts (y compris ceux de l'autre appareil) ; le score en découle
+  await loadCurrentMatch();
+  await enregistrerScore();
   pending = null; renderMatch();
 };
 /* ---------- sauvegarde ---------- */
