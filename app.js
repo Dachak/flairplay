@@ -1676,7 +1676,7 @@ window.forgotPassword = async () => {
   if(!email) return say('auth-msg', 'Écris ton courriel dans la case ci-dessus, puis clique à nouveau sur « Mot de passe oublié ».', false);
   const redirectTo = location.origin + location.pathname;
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
-  if(error) return say('auth-msg', 'Erreur : ' + error.message, false);
+  if(error) return say('auth-msg', messageConnexion(error), false);
   say('auth-msg', 'Si un compte existe pour ce courriel, un lien de réinitialisation vient d’être envoyé. Vérifie aussi tes pourriels.', true);
 };
 window.setNewPassword = async () => {
@@ -1709,10 +1709,21 @@ async function loadInviteBanner(){
   $('btn-signup').classList.remove('hidden');
 }
 
+// Messages de connexion de Supabase (en anglais) traduits pour les joueurs
+function messageConnexion(error){
+  const m = (error && error.message) || '';
+  if(/email not confirmed/i.test(m)) return 'Ton courriel n’est pas encore confirmé. Clique sur le lien reçu par courriel (vérifie aussi les indésirables), puis réessaie.';
+  if(/invalid login credentials/i.test(m)) return 'Courriel ou mot de passe incorrect.';
+  if(/already registered|already been registered/i.test(m)) return 'Un compte existe déjà avec ce courriel. Connecte-toi plutôt (ou utilise « Mot de passe oublié »).';
+  if(/rate limit|too many/i.test(m)) return 'Trop de tentatives en peu de temps. Réessaie dans quelques minutes.';
+  if(/password should be|password is too short|weak password/i.test(m)) return 'Le mot de passe doit contenir au moins 8 caractères.';
+  if(/invalid email|unable to validate email/i.test(m)) return 'Cette adresse courriel n’est pas valide.';
+  return 'Erreur : ' + m;
+}
 async function signIn(){
   say('auth-msg', 'Connexion en cours…', true);
   const { error } = await sb.auth.signInWithPassword({ email: $('a-email').value.trim(), password: $('a-pass').value });
-  if(error) return say('auth-msg', 'Erreur : ' + error.message, false);
+  if(error) return say('auth-msg', messageConnexion(error), false);
   $('a-pass').value = '';
   const { data } = await sb.auth.getSession();
   currentUser = data.session?.user || null;
@@ -1723,9 +1734,12 @@ async function signUp(){
   const email = $('a-email').value.trim(), password = $('a-pass').value;
   if(password.length < 8) return say('auth-msg', 'Le mot de passe doit contenir au moins 8 caractères.', false);
   say('auth-msg', 'Création du compte…', true);
-  const { data, error } = await sb.auth.signUp({ email, password });
-  if(error) return say('auth-msg', 'Erreur : ' + error.message, false);
-  if(!data.session) return say('auth-msg', 'Compte créé. Confirme-le par courriel, puis connecte-toi avec le même lien.', true);
+  // Après le clic de confirmation dans le courriel, Supabase ramène le joueur sur son invitation
+  // (connecté, directement au formulaire de sa fiche). Permis par la règle https://flairplay.dweb.ca/** de Supabase.
+  const emailRedirectTo = location.origin + location.pathname + '?invite=' + encodeURIComponent(inviteToken);
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo } });
+  if(error) return say('auth-msg', messageConnexion(error), false);
+  if(!data.session) return say('auth-msg', 'Compte créé ! Ouvre le courriel de confirmation que tu viens de recevoir (vérifie aussi les indésirables) : le lien te ramènera ici pour terminer ton inscription.', true);
   $('a-pass').value = '';
   currentUser = data.session.user;
   afterLogin();

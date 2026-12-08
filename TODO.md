@@ -5,9 +5,12 @@ Chaque élément devient une branche quand David décide de s'y mettre.
 
 ## Avant la mise en ligne
 
+- [ ] **Service d'envoi de courriels (SMTP)** pour la production : le service intégré de Supabase n'envoie que quelques courriels par heure. Créer un compte (Resend, Brevo…), vérifier le domaine `dweb.ca` (enregistrements DNS), puis renseigner Authentication → Emails → SMTP Settings. À faire avant d'inviter une vraie ligue.
+- [ ] **Courriel de confirmation en français** (production) : Authentication → Emails → Templates → Confirm signup.
 - [ ] Supabase production : vérifier que la confirmation par courriel est activée.
-- [ ] Supabase (développement et production) : longueur minimale du mot de passe à 8 (Authentication). Aujourd'hui, seule l'interface l'exige.
-- [ ] GitHub Pages : rendre le dépôt public, activer Pages, ajouter le CNAME `flairplay.dweb.ca` chez l'hébergeur de `dweb.ca`.
+- [ ] GitHub Pages : rendre le dépôt public (Settings → General), activer Pages (Settings → Pages : branche `main`, dossier `/ (root)`, domaine `flairplay.dweb.ca`, Enforce HTTPS). Fichiers `CNAME` et `.nojekyll` déjà dans le dépôt.
+- [ ] DNS chez l'hébergeur de `dweb.ca` : enregistrement CNAME `flairplay` → `dachak.github.io`.
+- [ ] Vérifier `https://flairplay.dweb.ca` : pas de pastille DÉVELOPPEMENT (projet de production), connexion avec le compte de production.
 - [ ] Tester la section Équipes partagées (v15) et les noms d'équipes.
 
 ## Décisions en attente
