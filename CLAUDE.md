@@ -79,4 +79,5 @@ La liste de travail est dans `TODO.md` (avant la mise en ligne, décisions en at
 
 - Les listes ne se mettent pas à jour en temps réel : il faut recharger ou changer d'onglet.
 - L'app n'envoie pas de messages Messenger : le texte de présence est copié à la main.
-- Confirmation par courriel désactivée pour les tests.
+- Confirmation par courriel : désactivée en développement, activée en production. Après la confirmation, le lien du courriel ramène sur l'invitation (`emailRedirectTo` dans `signUp`).
+- Envoi de courriels : le service intégré de Supabase est limité à quelques courriels par heure ; un service SMTP est nécessaire avant d'inviter une vraie ligue (voir TODO.md).
