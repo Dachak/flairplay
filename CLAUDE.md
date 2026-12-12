@@ -9,7 +9,8 @@ Propriétaire : David Chacon (david.chacon@dweb.ca).
 
 - Une application statique, HTML, CSS et JavaScript vanilles, sans outil de build pour l'instant.
 - Supabase (Auth, base PostgreSQL, RLS, RPC) via `@supabase/supabase-js` v2.45.4, chargé depuis jsDelivr.
-- Hébergement visé : GitHub Pages sur `flairplay.dweb.ca`.
+- Hébergement : GitHub Pages sur `https://flairplay.dweb.ca`, en ligne depuis le 2026-12-10.
+- Thème : mode sombre pour tous. Le mode clair est désactivé tant qu’il n’est pas retravaillé (voir TODO.md).
 - Les clés publiques Supabase (URL et clé `sb_publishable_…`) des deux projets sont dans `app.js` (`SUPA_ENVS`). C'est voulu : elles sont publiques.
 
 ## Règles impératives
@@ -52,7 +53,7 @@ La liste de travail est dans `TODO.md` (avant la mise en ligne, décisions en at
 ## Décisions prises
 
 - **Hébergement** : GitHub Pages, sur le sous-domaine `flairplay.dweb.ca` (enregistrement CNAME chez l'hébergeur de `dweb.ca`, vers `<compte>.github.io`). Le dépôt doit être public pour Pages gratuit.
-- **Déploiement** : chaque fusion dans `main` (par pull request) met le site en ligne, une fois GitHub Pages configuré (pas encore fait). GitHub Actions seulement pour une vérification de syntaxe, en option.
+- **Déploiement** : chaque fusion dans `main` (par pull request) met le site en ligne (GitHub Pages, quelques minutes après la fusion). GitHub Actions seulement pour une vérification de syntaxe, en option.
 - **Fichiers de publication** : `CNAME` (contient `flairplay.dweb.ca`, lu par GitHub Pages) et `.nojekyll` (publie les fichiers tels quels) à la racine. Ne pas les supprimer. Tout fichier du dépôt est publié sur le site : ne rien y mettre qui ne doive pas être public. L'ancienne version d'une seule page (`archive/index-v1.2.html`) a été retirée ; elle reste dans l'historique Git (premier commit).
 - **Environnements Supabase** : un projet de développement (`ifzsicsncdjfbsrshxef`, données de test) et un projet de production (`uwuewqmaouyhezhatsgh`, région Canada Central). L'app choisit la production seulement sur `flairplay.dweb.ca`, le développement partout ailleurs (pastille « DÉVELOPPEMENT » affichée). Un script SQL est joué d'abord en développement, puis en production après la fusion de sa PR. Ne jamais jouer `supabase-schema-v4.sql` sur une base contenant de vraies données : il supprime toutes les tables.
 - **Connexion** : courriel et mot de passe seulement pour la bêta, session persistante. Pas d'Instagram ni de Facebook. Google possible plus tard.
@@ -80,4 +81,4 @@ La liste de travail est dans `TODO.md` (avant la mise en ligne, décisions en at
 - Les listes ne se mettent pas à jour en temps réel : il faut recharger ou changer d'onglet.
 - L'app n'envoie pas de messages Messenger : le texte de présence est copié à la main.
 - Confirmation par courriel : désactivée en développement, activée en production. Après la confirmation, le lien du courriel ramène sur l'invitation (`emailRedirectTo` dans `signUp`).
-- Envoi de courriels : le service intégré de Supabase est limité à quelques courriels par heure ; un service SMTP est nécessaire avant d'inviter une vraie ligue (voir TODO.md).
+- Envoi de courriels : en production, par Resend (SMTP configuré dans Supabase, expéditeur `no-reply@dweb.ca`, limite de 30 par heure, modèles en français). En développement, service intégré de Supabase, limité à quelques courriels par heure. La clé API de Resend est seulement dans Supabase : jamais dans le code ni dans un message.

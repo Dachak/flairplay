@@ -1705,7 +1705,7 @@ async function loadInviteBanner(){
   if(!inv.valid){ $('inv-banner').textContent = 'Ce lien d’invitation n’est plus valide (expiré ou désactivé).'; return; }
   $('inv-banner').textContent = inv.kind === 'organisateur'
     ? 'Tu as été invité à devenir organisateur. Crée ton compte, ou connecte-toi si tu en as déjà un, pour accepter.'
-    : `Tu as été invité à rejoindre la ligue « ${inv.league_name} ». Crée ton compte pour continuer.`;
+    : `Tu as été invité à rejoindre la ligue « ${inv.league_name} ». Crée ton compte, ou connecte-toi si tu en as déjà un.`;
   $('btn-signup').classList.remove('hidden');
 }
 
@@ -1802,7 +1802,20 @@ function setDeepLink(tab){
 async function handleInvite(){
   const { data, error } = await sb.rpc('get_invitation', { p_token: inviteToken });
   const inv = data && data[0];
+  // Joueur déjà dans la ligue (v20) : on l'y amène directement, même si le lien a expiré
+  if(inv && inv.kind === 'joueur' && inv.deja_membre && inv.league_id){
+    inviteToken = null; clearInviteUrl();
+    await openLeague(inv.league_id);
+    if(currentLeague) return true;
+  }
   if(error || !inv || !inv.valid){ inviteToken = null; clearInviteUrl(); return false; }
+  // Demande déjà envoyée, pas encore approuvée : accueil, où elle s'affiche dans « Demandes en attente »
+  if(inv.kind === 'joueur' && inv.demande_en_attente){
+    inviteToken = null; clearInviteUrl();
+    await showHome();
+    say('home-msg', `Ta demande pour « ${inv.league_name} » est déjà envoyée. Le capitaine doit l’approuver.`, true);
+    return true;
+  }
   showView('auth');
   if(inv.kind === 'organisateur'){ $('org-fields').classList.toggle('hidden', inv.has_fiche); showOnlyCard('org-card'); return true; }
   $('join-title').textContent = `Rejoindre « ${inv.league_name} »`;
