@@ -23,3 +23,4 @@ Les fichiers antérieurs (`supabase-schema.sql` v1, v2, v3) sont remplacés par 
 | 15 | supabase-schema-v17-patch.sql | Pick-up par défaut et ligues existantes passées en pick-up | exécuté (ne pas rejouer : remet toutes les ligues en pick-up) |
 | 16 | supabase-schema-v18-securite.sql | Correctifs de sécurité : invitations, inscriptions, fiches, créateur de ligue, accès anonyme | exécuté (développement et production) |
 | 17 | supabase-schema-v19-evaluations-privees.sql | Évaluations (cotes, forces, faiblesses) visibles par le staff seulement ; liste des joueurs sans cote pour les membres | exécuté (développement et production) |
+| 18 | supabase-schema-v20-invitation-deja-membre.sql | Lien d’invitation : un joueur déjà dans la ligue y est amené directement ; demande déjà en attente signalée | à exécuter (développement, puis production après la fusion) |
