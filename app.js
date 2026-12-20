@@ -468,6 +468,13 @@ let animIds = new Set(); // joueurs qui viennent d'être échangés
 let lastDiff = null;
 const CAP = {'Attaquant':6, 'Défenseur':4, 'Gardien':1};
 function sexColor(p){ return p.sexe==='Femme' ? '#f472b6' : p.sexe==='Homme' ? '#38bdf8' : 'var(--line)'; }
+// Bordure d'un joueur dans Équipes : bande pleine à gauche ; un remplaçant a en plus un contour pointillé
+// (mêmes couleurs que Joueurs et Présences : turquoise pour un homme, violet pour une femme)
+function bordureJoueur(p){
+  if(statutOf(p) !== 'Remplaçant') return `border-left:5px solid ${sexColor(p)};padding-left:10px`;
+  const c = p.sexe==='Femme' ? '#a78bfa' : '#2dd4bf';
+  return `border:2px dashed ${c};border-left:5px solid ${c};border-radius:10px;padding-left:10px;padding-right:6px;margin:3px 0`;
+}
 function sumCote(list){ return list.filter(Boolean).reduce((s,e)=>s+cv(pById(e.id).ratings[e.role]),0); }
 // Chaque joueur reçoit un emplacement fixe (slot) dans sa ligne ou paire ; sans emplacement = surplus
 function normalizeSlots(key){
@@ -492,7 +499,7 @@ const POS_ABR = { 'Attaquant': 'Att', 'Défenseur': 'Déf', 'Gardien': 'Gar' };
 function rowHTML(e, key){
   const p = pById(e.id); const other = key==='A' ? 'B' : 'A';
   const sel = (swapSel && swapSel.id===p.id ? ' sel' : '') + (animIds.has(p.id) ? ' swap-anim' : '');
-  return `<div class="member${sel}" style="border-left:5px solid ${sexColor(p)};padding-left:10px" onclick="rowClick('${p.id}','${key}')">
+  return `<div class="member${sel}" style="${bordureJoueur(p)}" onclick="rowClick('${p.id}','${key}')">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
       <div class="n">${esc(p.name)}${p.ratings[e.role] ? ` <span class="muted">· ${p.ratings[e.role]}</span>` : ''}</div>
       <div class="row" style="gap:4px;flex-wrap:nowrap">
@@ -699,9 +706,10 @@ function renderWaitlist(){
       : e.key === 'conf' ? `<button class="small btn-nowrap" title="Retirer de l’équipe : le joueur retourne dans Disponibles" onclick="placerJoueur('${p.id}','retirer')">Retirer</button>` : '';
     // Une ligne compacte par joueur. L'état est déjà donné par l'onglet ; on garde seulement le rang dans Disponibles.
     // Rang dans Disponibles : visible par le capitaine, les assistants et le super admin seulement
-    const rang = e.key === 'att' && (admin || isSuperAdmin) ? `<span class="pill">n° ${rangAttente(p.id)}</span>` : '';
-    return `<div class="pres-row">
-      <div class="pres-who"><span class="pres-name">${esc(p.name)}</span><span class="pill statut-${statutOf(p) === 'Remplaçant' ? 'rem' : 'reg'}">${statutOf(p)}</span>${rang}</div>${btn}
+    const rang = e.key === 'att' && (admin || isSuperAdmin) ? `<span class="pill pres-rang">n° ${rangAttente(p.id)}</span>` : '';
+    // Statut (Régulier ou Remplaçant) et sexe donnés par la bordure, comme dans Joueurs ; la cote remplace l'étiquette
+    return `<div class="pres-row ${classesJoueur(p)}">
+      <div class="pres-who"><span class="pres-name">${esc(p.name)}</span>${coteCourteHTML(p)}</div>${rang}${btn}
     </div>`;
   }).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
 }
@@ -857,6 +865,14 @@ function etiquetteBouton(p){
   }
   return rep ? 'Absent' : 'Sans réponse';
 }
+// Classes de bordure d'un joueur (mêmes couleurs que les cartes de Joueurs)
+const classesJoueur = p => [p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':'', statutOf(p)==='Remplaçant'?'remp':''].join(' ').trim();
+// Cote par position, en court (« Att 7 · Déf 5 ») : seulement pour ceux qui voient les cotes
+function coteCourteHTML(p){
+  if(!voitCotes()) return '';
+  const t = posesOf(p).filter(pos => p.ratings[pos]).map(pos => `${POS_ABR[pos] || pos} <b>${esc(String(p.ratings[pos]))}</b>`);
+  return t.length ? `<span class="pres-cote">${t.join(' · ')}</span>` : '';
+}
 function renderPresences(){
   const admin = isStaff();
   renderWaitlist(); renderReponse();
@@ -878,8 +894,8 @@ function renderPresences(){
     <div class="card ${p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':''} ${statutOf(p)==='Remplaçant'?'remp':''}">
       <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
         <div style="min-width:0">
-          <div style="font-size:17px;font-weight:700">${esc(p.name)} <span class="pill statut-${statutOf(p)==='Remplaçant'?'rem':'reg'}">${statutOf(p)}</span></div>
-          <div style="margin-top:6px">${posesOf(p).map(pos=>`<span class="pill">${pos}</span>`).join('')}</div>
+          <div style="font-size:17px;font-weight:700">${esc(p.name)}</div>
+          <div style="margin-top:6px">${posesOf(p).map(pos=>`<span class="pill">${pos}${voitCotes() && p.ratings[pos] ? ` <b>${esc(String(p.ratings[pos]))}</b>` : ''}</span>`).join('')}</div>
         </div>
         ${admin && statutOf(p) === 'Remplaçant' ? choixRemHTML(p)
           : `<button class="pres-btn ${classeBouton(p)}" ${admin ? `onclick="togglePresence('${p.id}')"` : 'disabled'}>${etiquetteBouton(p)}</button>`}
@@ -929,7 +945,7 @@ function renderTeams(){
   const assigned = new Set([...S.A,...S.B].map(e=>e.id));
   const un = S.players.filter(p=>!assigned.has(p.id) && isPresent(p.id));
   $('unassigned').innerHTML = un.length ? un.map(p=>`
-    <div class="member row" style="justify-content:space-between;flex-wrap:nowrap;border-left:5px solid ${sexColor(p)};padding-left:10px">
+    <div class="member row" style="justify-content:space-between;flex-wrap:nowrap;${bordureJoueur(p)}">
       <div class="n">${esc(p.name)} <span class="muted">· ${posesOf(p).join(', ')}</span></div>
       <div class="row" style="gap:4px;flex-wrap:nowrap">
         <button class="small" style="background:var(--a);color:#fff;border:none" onclick="moveTo('${p.id}','A')">→ A</button>
@@ -1358,7 +1374,10 @@ function imageEquipes(){
   const W = 1080, PAD = 48, GAP = 32, COL = (W - PAD * 2 - GAP) / 2;
   const C = { fond:'#0b1420', carte:'#132033', ligne:'#26405f', texte:'#eaf2fb', gris:'#8ea6c2', A:'#3b82f6', B:'#ef4444' };
   const POLICE = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-  const nom = e => (pById(e.id) && pById(e.id).name) || 'Joueur retiré';
+  // Remplaçant : astérisque à droite du nom (légende en pied de page)
+  const estRemp = e => !!pById(e.id) && statutOf(pById(e.id)) === 'Remplaçant';
+  const nom = e => ((pById(e.id) && pById(e.id).name) || 'Joueur retiré') + (estRemp(e) ? ' *' : '');
+  const avecRemp = [...S.A, ...S.B].some(e => e && estRemp(e));
   const sections = key => {
     const g = slotGrid(key);
     const n = arr => arr.filter(Boolean).map(nom);
@@ -1409,7 +1428,9 @@ function imageEquipes(){
       noms.forEach(n => {
         x.fillStyle = C[k]; x.beginPath(); x.arc(px + 12, py + H_NOM / 2, 6, 0, Math.PI * 2); x.fill();
         x.fillStyle = C.texte; x.font = `600 30px ${POLICE}`;
-        x.fillText(couper(n, COL - 40), px + 30, py + H_NOM / 2); py += H_NOM;
+        // Un nom trop long est coupé sans perdre l'astérisque
+        const ast = n.endsWith(' *') ? ' *' : '';
+        x.fillText(ast ? couper(n.slice(0, -2), COL - 40 - x.measureText(ast).width) + ast : couper(n, COL - 40), px + 30, py + H_NOM / 2); py += H_NOM;
       });
       py += ESP;
     });
@@ -1418,6 +1439,7 @@ function imageEquipes(){
   // Pied de page
   x.strokeStyle = C.ligne; x.lineWidth = 2; x.beginPath(); x.moveTo(PAD, H - PIED + 10); x.lineTo(W - PAD, H - PIED + 10); x.stroke();
   x.fillStyle = C.gris; x.font = `500 22px ${POLICE}`; x.fillText('flairplay.dweb.ca', PAD, H - PIED / 2 + 6);
+  if(avecRemp){ x.textAlign = 'right'; x.fillText('* Remplaçant', W - PAD, H - PIED / 2 + 6); x.textAlign = 'left'; }
   return cv;
 }
 // Conversion synchrone : le partage doit rester dans le même geste de l'utilisateur (exigence de Safari sur iPhone)
