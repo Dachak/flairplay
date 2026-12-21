@@ -1720,12 +1720,19 @@ window.forgotPassword = async () => {
   if(error) return say('auth-msg', messageConnexion(error), false);
   say('auth-msg', 'Si un compte existe pour ce courriel, un lien de réinitialisation vient d’être envoyé. Vérifie aussi tes pourriels.', true);
 };
+// Nouveau mot de passe tapé deux fois : renvoie le message d'erreur, ou '' si tout est bon
+function erreurMotDePasse(pass, pass2){
+  if(pass.length < 8) return 'Le mot de passe doit contenir au moins 8 caractères.';
+  if(pass !== pass2) return 'Les deux mots de passe ne sont pas identiques.';
+  return '';
+}
 window.setNewPassword = async () => {
   const pass = $('r-pass').value;
-  if(pass.length < 8) return say('r-msg', 'Le mot de passe doit contenir au moins 8 caractères.', false);
+  const err = erreurMotDePasse(pass, $('r-pass2').value);
+  if(err) return say('r-msg', err, false);
   const { error } = await sb.auth.updateUser({ password: pass });
   if(error) return say('r-msg', 'Erreur : ' + error.message, false);
-  $('r-pass').value = '';
+  $('r-pass').value = ''; $('r-pass2').value = '';
   try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
   const { data } = await sb.auth.getSession();
   currentUser = data.session?.user || null;
@@ -1733,21 +1740,37 @@ window.setNewPassword = async () => {
   afterLogin();
 };
 
+// Carte de connexion, deux modes : connexion, ou création de compte (lien d'invitation seulement)
+let authCreation = false;
+function modeAuth(creation){
+  authCreation = creation;
+  $('auth-title').textContent = creation ? 'Créer mon compte' : 'Connexion';
+  $('a-pass').autocomplete = creation ? 'new-password' : 'current-password';
+  $('a-pass2').value = '';
+  $('a-pass2-box').classList.toggle('hidden', !creation);
+  $('btn-signup').classList.toggle('hidden', !creation);
+  $('btn-signin').classList.toggle('hidden', creation);
+  $('auth-oubli').classList.toggle('hidden', creation);
+  $('auth-switch-lien').textContent = creation ? 'J’ai déjà un compte : me connecter' : 'Créer un compte';
+  $('auth-msg').textContent = '';
+}
 function showAuth(){
   showView('auth'); showOnlyCard('auth-card');
-  $('btn-signup').classList.add('hidden');
+  modeAuth(!!inviteToken);
+  $('auth-switch').classList.add('hidden');
   $('inv-banner').textContent = '';
   if(inviteToken) loadInviteBanner();
 }
 async function loadInviteBanner(){
   const { data, error } = await sb.rpc('get_invitation', { p_token: inviteToken });
   const inv = data && data[0];
-  if(error || !inv){ $('inv-banner').textContent = 'Ce lien d’invitation est introuvable.'; return; }
-  if(!inv.valid){ $('inv-banner').textContent = 'Ce lien d’invitation n’est plus valide (expiré ou désactivé).'; return; }
+  // Invitation inutilisable : connexion seulement
+  if(error || !inv){ modeAuth(false); $('inv-banner').textContent = 'Ce lien d’invitation est introuvable.'; return; }
+  if(!inv.valid){ modeAuth(false); $('inv-banner').textContent = 'Ce lien d’invitation n’est plus valide (expiré ou désactivé).'; return; }
   $('inv-banner').textContent = inv.kind === 'organisateur'
     ? 'Tu as été invité à devenir organisateur. Crée ton compte, ou connecte-toi si tu en as déjà un, pour accepter.'
     : `Tu as été invité à rejoindre la ligue « ${inv.league_name} ». Crée ton compte, ou connecte-toi si tu en as déjà un.`;
-  $('btn-signup').classList.remove('hidden');
+  $('auth-switch').classList.remove('hidden');
 }
 
 // Messages de connexion de Supabase (en anglais) traduits pour les joueurs
@@ -1773,15 +1796,16 @@ async function signIn(){
 async function signUp(){
   if(!inviteToken) return say('auth-msg', 'Un compte se crée seulement avec une invitation.', false);
   const email = $('a-email').value.trim(), password = $('a-pass').value;
-  if(password.length < 8) return say('auth-msg', 'Le mot de passe doit contenir au moins 8 caractères.', false);
+  const err = erreurMotDePasse(password, $('a-pass2').value);
+  if(err) return say('auth-msg', err, false);
   say('auth-msg', 'Création du compte…', true);
   // Après le clic de confirmation dans le courriel, Supabase ramène le joueur sur son invitation
   // (connecté, directement au formulaire de sa fiche). Permis par la règle https://flairplay.dweb.ca/** de Supabase.
   const emailRedirectTo = location.origin + location.pathname + '?invite=' + encodeURIComponent(inviteToken);
   const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo } });
   if(error) return say('auth-msg', messageConnexion(error), false);
+  $('a-pass').value = ''; $('a-pass2').value = '';
   if(!data.session) return say('auth-msg', 'Compte créé ! Ouvre le courriel de confirmation que tu viens de recevoir (vérifie aussi les indésirables) : le lien te ramènera ici pour terminer ton inscription.', true);
-  $('a-pass').value = '';
   currentUser = data.session.user;
   afterLogin();
 }
@@ -1863,6 +1887,8 @@ async function handleInvite(){
   $('j-fiche').classList.toggle('hidden', inv.has_fiche);
   $('j-ratings').classList.toggle('hidden', inv.has_fiche);
   $('j-contact').classList.toggle('hidden', inv.has_fiche);
+  // Nouvelle fiche : courriel du compte proposé par défaut (le joueur peut le changer ou l'effacer)
+  $('jp-mail').value = inv.has_fiche ? '' : (currentUser.email || '');
   showOnlyCard('join-card');
   return true;
 }
@@ -2072,7 +2098,7 @@ window.showMyFiche = async () => {
   fillRatings('mf', data?.ratings || {}, data?.forces || [], data?.faiblesses || []);
   let ct = null;
   if(data){ const r = await sb.from('player_contacts').select('telephone,courriel,urgence_nom,urgence_tel').eq('player_id', data.id).maybeSingle(); ct = r.data; }
-  fillContacts('mf', ct);
+  fillContacts('mf', data ? ct : { courriel: currentUser.email }); // nouvelle fiche : courriel du compte par défaut
   $('mf-msg').textContent = '';
 };
 window.saveMyFiche = async () => {
