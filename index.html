@@ -21,18 +21,24 @@
 <header><span class="puck"></span><h1 class="app-name">Flair Play</h1></header>
 <main>
   <div class="card" id="auth-card">
-    <h2 class="rm-title" style="margin-top:0">Connexion</h2>
+    <h2 class="rm-title" id="auth-title" style="margin-top:0">Connexion</h2>
     <div id="inv-banner" class="muted" style="margin-bottom:12px"></div>
     <label>Courriel</label>
     <input id="a-email" type="email" autocomplete="username">
     <label>Mot de passe (8 caractères minimum)</label>
     <input id="a-pass" type="password" autocomplete="current-password">
+    <!-- Création de compte seulement (lien d'invitation) : voir modeAuth dans app.js -->
+    <div id="a-pass2-box" class="hidden">
+      <label>Confirmer le mot de passe</label>
+      <input id="a-pass2" type="password" autocomplete="new-password">
+    </div>
     <div class="actions" style="margin-top:14px">
-      <button class="btn" onclick="signIn()">Se connecter</button>
-      <button class="small hidden" id="btn-signup" onclick="signUp()">Créer mon compte</button>
+      <button class="btn" id="btn-signin" onclick="signIn()">Se connecter</button>
+      <button class="btn hidden" id="btn-signup" onclick="signUp()">Créer mon compte</button>
     </div>
     <div id="auth-msg" class="msg"></div>
-    <p style="margin:14px 0 0"><a href="#" onclick="forgotPassword(); return false;">Mot de passe oublié ?</a></p>
+    <p id="auth-switch" class="hidden" style="margin:14px 0 0"><a href="#" id="auth-switch-lien" onclick="modeAuth(!authCreation); return false;"></a></p>
+    <p id="auth-oubli" style="margin:14px 0 0"><a href="#" onclick="forgotPassword(); return false;">Mot de passe oublié ?</a></p>
   </div>
   <!-- Présentation (accueil non connecté) : sous la connexion, masquée sur les pages d'invitation -->
   <div class="card beta-card hidden" id="beta-card">
@@ -48,6 +54,8 @@
     <h2 class="rm-title" style="margin-top:0">Nouveau mot de passe</h2>
     <label>Nouveau mot de passe (8 caractères minimum)</label>
     <input id="r-pass" type="password" autocomplete="new-password">
+    <label>Confirmer le nouveau mot de passe</label>
+    <input id="r-pass2" type="password" autocomplete="new-password">
     <div class="row" style="margin-top:14px"><button class="btn" onclick="setNewPassword()">Enregistrer</button></div>
     <div id="r-msg" class="msg"></div>
   </div>
