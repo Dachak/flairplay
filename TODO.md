@@ -26,5 +26,7 @@ Faite le 2026-12-10 : GitHub Pages sur `https://flairplay.dweb.ca` (HTTPS), DNS 
 - Logos vers Supabase Storage, avec une limite de taille.
 - Temps réel.
 - Plusieurs équipes par séance.
+- **Aide à l'installation de l'app** (sans SQL) : sur iPhone, Safari ne propose jamais d'installer un site. Afficher un encadré seulement aux visiteurs sur iPhone qui n'ont pas encore installé l'app (« Touche Partager ⬆️, puis Sur l'écran d'accueil »), avec « Plus tard » qui le masque quelques semaines. Sur Android, Chrome propose déjà l'installation (manifeste en place depuis la PR #17) ; ajouter un bouton « Installer l'app » dans le menu, au cas où le joueur aurait fermé la proposition. À faire avant les notifications.
+- **Notifications (Web Push)** : nouveau match, rappel avant la date limite, place libérée (« tu es confirmé »), équipes prêtes. Android : possible même sans installer l'app. iPhone : seulement si l'app est installée sur l'écran d'accueil (iOS 16.4 ou plus récent), d'où l'aide à l'installation. À construire : service worker ; bouton « Activer les notifications » (dans « Ma fiche ») ; table des abonnements avec RLS (nouveau fichier SQL) ; Edge Function Supabase pour l'envoi (clé privée VAPID seulement dans les secrets de Supabase, jamais dans le code) ; choix des notifications par joueur. Aucune coordonnée de joueur dans le contenu. Garder le texte Messenger comme canal principal au début.
 
 Tests et exploitation prévus (Playwright, Sentry, CHANGELOG) : voir `CLAUDE.md`.
