@@ -24,11 +24,20 @@
   .pill.role-cap{border-color:#f5b942;color:#f5b942}
   .pill.role-ass{border-color:#a78bfa;color:#a78bfa}
   .who b{color:var(--text)}
+  /* Bonjour, … : dans l'en-tête ; sur téléphone, sous l'en-tête (qui reste fixe en haut avec le logo et le menu) */
+  .who-sous{display:none}
   @media (max-width:600px){
-    header{flex-wrap:wrap;row-gap:6px}
-    .who{width:100%;margin-left:0;text-align:left;order:3}
+    header .who{display:none}
+    .who-sous{display:block;font-size:14px;color:var(--muted);padding:10px 16px 8px}
+    .who-sous b{color:var(--text)}
+    .who-sous:empty{display:none}
   }
-  header .puck{width:14px;height:14px;border-radius:50%;background:var(--ice);box-shadow:0 0 12px var(--ice)}
+  /* Mobile et tablette : en-tête (logo et menu) fixe en haut pendant le défilement */
+  @media (max-width:899px){
+    header{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 16px;border-bottom:1px solid var(--line)}
+    header h1{margin:0}
+  }
+  header .puck, .sn-brand .puck{flex-shrink:0;width:14px;height:14px;border-radius:50%;background:var(--ice);box-shadow:0 0 12px var(--ice)}
   nav{display:flex;gap:6px;padding:0 12px 10px;position:sticky;top:0;background:var(--bg);z-index:5}
   nav button{flex:1;padding:12px 6px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:12px;font-size:15px;font-weight:600;cursor:pointer}
   nav button.on{background:var(--ice);color:#06213a;border-color:var(--ice)}
@@ -317,4 +326,16 @@
   @media (max-width:600px){
     .team .member > .row{flex-wrap:wrap !important;row-gap:4px}
     .team .member .n{flex:1 1 100%;min-width:0}
+    /* Moins d'espace entre et dans les deux équipes : quelques pixels de plus pour les noms */
+    .teams{gap:6px}
+    .team{padding:8px}
   }
+  /* Équipes : bouton Générer pleine largeur, et moins d'espace entre sa carte et les équipes */
+  #gen-card{margin-bottom:10px}
+  #gen-card .actions{margin-top:0}
+  #teams-ro:empty, #swap-msg:empty{display:none}
+  #tab-equipes .diff{margin:4px auto 10px}
+  /* Nom et cote : seul le nom est raccourci (…), la cote reste toujours visible */
+  .member .n.n-cote{display:flex;align-items:baseline;gap:4px;min-width:0}
+  .member .n-nom{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .member .n-cote .cote{flex-shrink:0;white-space:nowrap}
