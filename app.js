@@ -280,7 +280,7 @@ function setIdentiteVerrouillee(on){
 }
 function showForm(open){
   $('form-card').classList.toggle('hidden', !open);
-  $('btn-open-form').classList.toggle('hidden', open);
+  $('add-row').classList.toggle('hidden', open);
 }
 function closeForm(){ resetForm(); showForm(false); }
 window.openForm = () => { resetForm(); showForm(true); };
@@ -2226,7 +2226,7 @@ window.openLeague = async id => {
   $('lg-logo').innerHTML = l.logo ? `<img src="${l.logo}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">` : DEFAULT_LOGO;
   document.querySelectorAll('.nav-acces').forEach(el => el.classList.toggle('hidden', !isStaff()));
   $('btn-edit-league').classList.toggle('hidden', !isAdmin());
-  $('btn-open-form').classList.toggle('hidden', !isStaff());
+  $('add-row').classList.toggle('hidden', !isStaff()); // la rangée entière, pour ne pas garder son espace
   // Tri par cote : réservé à ceux qui voient les cotes (sinon l'ordre révélerait le classement)
   document.querySelectorAll('#sort-mode option[value^="cote_"]').forEach(o => { o.hidden = o.disabled = !voitCotes(); });
   if(!voitCotes() && sortMode.startsWith('cote_')){ sortMode = 'nom'; $('sort-mode').value = 'nom'; }
