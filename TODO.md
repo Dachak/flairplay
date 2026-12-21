@@ -16,7 +16,6 @@ Faite le 2026-12-10 : GitHub Pages sur `https://flairplay.dweb.ca` (HTTPS), DNS 
 - [ ] **Match en temps réel** : deux personnes (une par équipe) doivent pouvoir noter les buts en même temps et voir ceux de l'autre sans changer d'onglet (Supabase Realtime sur `match_events` et `matches`). Aujourd'hui, les buts de l'autre appareil n'apparaissent qu'en revenant sur l'onglet Match.
 - [ ] **Places d'un match** : deux joueurs qui répondent « oui » au même instant peuvent dépasser le nombre de places de un (`repondre_presence` ne verrouille pas la séance). Correctif SQL simple (`for update`).
 - [ ] Découper `app.js` en modules par fonctionnalité.
-- [ ] **Mode clair** : retravailler les couleurs (contrastes, boutons, équipes, tableau de marque), puis le réactiver, soit selon l'appareil, soit par un choix dans le menu. En attendant, l'app est en mode sombre pour tous (palette claire gardée dans `styles.css`, sous `[data-theme="light"]`).
 
 ## Fonctions futures
 

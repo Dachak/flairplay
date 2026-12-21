@@ -10,7 +10,7 @@ Propriétaire : David Chacon (david.chacon@dweb.ca).
 - Une application statique, HTML, CSS et JavaScript vanilles, sans outil de build pour l'instant.
 - Supabase (Auth, base PostgreSQL, RLS, RPC) via `@supabase/supabase-js` v2.45.4, chargé depuis jsDelivr.
 - Hébergement : GitHub Pages sur `https://flairplay.dweb.ca`, en ligne depuis le 2026-12-10.
-- Thème : mode sombre pour tous. Le mode clair est désactivé tant qu’il n’est pas retravaillé (voir TODO.md).
+- Thème : sombre par défaut, clair au choix (commutateur « Mode sombre » dans le menu, gardé sur l’appareil dans `localStorage`). Toute couleur de texte ou de bordure passe par une variable CSS définie pour les deux thèmes en haut de `styles.css`. L’image partagée des équipes suit le thème : en clair, fond blanc et bandeaux en contour, pour l’impression.
 - Les clés publiques Supabase (URL et clé `sb_publishable_…`) des deux projets sont dans `app.js` (`SUPA_ENVS`). C'est voulu : elles sont publiques.
 
 ## Règles impératives

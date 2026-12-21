@@ -10,6 +10,8 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b1420">
+<!-- Thème choisi, appliqué avant l'affichage pour éviter un flash sombre (même clé que THEME_KEY dans app.js) -->
+<script>try{ if(localStorage.getItem('flair-play-theme') === 'light') document.documentElement.dataset.theme = 'light'; }catch(e){}</script>
 <meta name="apple-mobile-web-app-title" content="Flair Play">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <link rel="stylesheet" href="styles.css">
@@ -577,6 +579,9 @@
   <div class="sn-links">
     <button class="sn-item" onclick="menuGo('roadmap')"><span class="ico" data-ico="route"></span><span>Feuille de route</span></button>
     <button class="sn-item" onclick="menuGo('contact')"><span class="ico" data-ico="courriel"></span><span>Contact</span></button>
+  </div>
+  <div class="sn-links">
+    <button class="sn-item" id="btn-theme" role="switch" aria-checked="true" onclick="changerTheme()"><span class="ico" data-ico="lune"></span><span>Mode sombre</span><span class="sw" aria-hidden="true"></span></button>
   </div>
   <div class="sn-links">
     <button class="sn-item sn-out" onclick="menuGo('out')"><span class="ico" data-ico="sortir"></span><span>Déconnexion</span></button>
