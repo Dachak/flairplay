@@ -214,10 +214,13 @@ document.querySelectorAll('[data-ico]').forEach(el => {
   el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[el.dataset.ico] || ''}</svg>`;
 });
 // Menu : tiroir sur mobile (bouton ☰), toujours visible sur grand écran (CSS)
+// Navigation (onglets, menu) : on repart en haut de la page
+function hautDePage(){ window.scrollTo({ top: 0, behavior: 'instant' }); }
 window.toggleMenu = open => { document.body.classList.toggle('menu-ouvert', !!open); };
 document.addEventListener('keydown', e => { if(e.key === 'Escape') toggleMenu(false); });
 window.menuGo = dest => {
   toggleMenu(false);
+  hautDePage();
   if(dest === 'home') showHome();
   else if(dest === 'fiche') showMyFiche();
   else if(dest === 'roadmap') showRoadmap();
@@ -225,7 +228,7 @@ window.menuGo = dest => {
   else if(dest === 'out') signOut();
 };
 // Onglets de la ligue : barre du bas (mobile) et menu latéral (grand écran) partagent data-tab
-document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { toggleMenu(false); showTab(b.dataset.tab); });
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { toggleMenu(false); showTab(b.dataset.tab); hautDePage(); });
 function showTab(t){
   if(t !== 'roadmap') setDeepLink(t);
   ['joueurs','presences','equipes','match','stats','acces'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
@@ -2234,7 +2237,7 @@ window.openLeague = async id => {
   $('sauv-card').classList.toggle('hidden', !isSuperAdmin);
   clearInterval(badgeTimer); badgeTimer = setInterval(refreshLeague, 60000);
   updateAccessBadge();
-  showView('league'); showTab('joueurs');
+  showView('league'); showTab('joueurs'); hautDePage();
   $('player-list').innerHTML = '<div class="card muted">Chargement…</div>';
   await loadLeaguePlayers();
   await loadSeances();
