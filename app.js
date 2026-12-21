@@ -249,7 +249,7 @@ function buildPosForm(){
   $('f-positions').innerHTML = `<div class="posrow" style="border-bottom:none;padding-bottom:2px"><span class="muted" style="flex:1;font-weight:700">Positions</span><span class="muted" style="width:96px;font-weight:700">Cote</span></div>` + POS.map(pos => `
     <div class="posrow">
       <label><input type="checkbox" id="chk-${pos}" onchange="togglePos('${pos}')"> ${pos}</label>
-      <div id="box-${pos}" class="cote-box hidden"><select id="r-${pos}">${COTES.map(([l])=>`<option>${l}</option>`).join('')}</select></div>
+      <div id="box-${pos}" class="cote-box hidden"><select id="r-${pos}">${COTES.map(([l])=>`<option value="${l}">${l}</option>`).join('')}</select></div>
     </div>`).join('');
 }
 window.togglePos = pos => {
@@ -1972,7 +1972,7 @@ function buildRatings(pre){
   $(pre+'-positions').innerHTML = LEGEND_HTML + POS.map(pos => `
     <div class="posrow">
       <label><input type="checkbox" id="${pre}-chk-${pos}" onchange="togglePosRow('${pre}','${pos}',this.checked)"> ${pos}</label>
-      <div id="${pre}-box-${pos}" class="cote-box hidden"><select id="${pre}-r-${pos}">${COTES.map(([l])=>`<option>${l}</option>`).join('')}</select></div>
+      <div id="${pre}-box-${pos}" class="cote-box hidden"><select id="${pre}-r-${pos}">${COTES.map(([l])=>`<option value="${l}">${l}</option>`).join('')}</select></div>
     </div>`).join('');
   const chips = TRAITS.map(t => `<span class="chip" data-id="${t.id}" onclick="this.classList.toggle('on')">${esc(t.nom)}</span>`).join('');
   $(pre+'-forces').innerHTML = chips; $(pre+'-faiblesses').innerHTML = chips;
@@ -2150,7 +2150,7 @@ window.deleteLeague = async id => {
 };
 
 function buildCreateForm(){
-  ['c-cible','c-min','c-max'].forEach(id => { $(id).innerHTML = COTES.map(([l]) => `<option>${l}</option>`).join(''); });
+  ['c-cible','c-min','c-max'].forEach(id => { $(id).innerHTML = COTES.map(([l]) => `<option value="${l}">${l}</option>`).join(''); });
   resetCreateForm();
 }
 function resetCreateForm(){
