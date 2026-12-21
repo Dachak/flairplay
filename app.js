@@ -368,7 +368,6 @@ function renderPlayers(){
   $('seg-rem').textContent = 'Remplaçants (' + nRem + ')';
   $('seg-reg').classList.toggle('on', statutView==='Régulier');
   $('seg-rem').classList.toggle('on', statutView==='Remplaçant');
-  $('count-line').textContent = (statutView==='Régulier' ? nReg : nRem) + ' joueur(s) affiché(s)';
   const list = sortPlayers(S.players.filter(p => statutOf(p) === statutView));
   $('player-list').innerHTML = list.length ? list.map(p => `
     <div class="card ${p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':''} ${p.ratings.Gardien!==undefined?'gardien':''} ${statutOf(p)==='Remplaçant'?'remp':''}">
@@ -501,7 +500,7 @@ function rowHTML(e, key){
   const sel = (swapSel && swapSel.id===p.id ? ' sel' : '') + (animIds.has(p.id) ? ' swap-anim' : '');
   return `<div class="member${sel}" style="${bordureJoueur(p)}" onclick="rowClick('${p.id}','${key}')">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-      <div class="n">${esc(p.name)}${p.ratings[e.role] ? ` <span class="muted">· ${p.ratings[e.role]}</span>` : ''}</div>
+      <div class="n n-cote"><span class="n-nom">${esc(p.name)}</span>${p.ratings[e.role] ? `<span class="muted cote">· ${esc(String(p.ratings[e.role]))}</span>` : ''}</div>
       <div class="row" style="gap:4px;flex-wrap:nowrap">
         <select onclick="event.stopPropagation()" onchange="setRole('${p.id}','${key}',this.value)" style="width:auto;padding:4px 6px;font-size:12px">${posesOf(p).map(pos=>`<option value="${pos}" ${pos===e.role?'selected':''}>${POS_ABR[pos] || pos}</option>`).join('')}</select>
         <button class="small" onclick="event.stopPropagation();toggleSel('${p.id}','${key}')" title="Échanger">⇄</button>
