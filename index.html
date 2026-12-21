@@ -57,7 +57,7 @@
       <label>Ton nom (facultatif, pour ta fiche de joueur)</label>
       <input id="org-name" placeholder="Prénom Nom">
       <label>Sexe</label>
-      <select id="org-sexe"><option>Homme</option><option>Femme</option></select>
+      <select id="org-sexe"><option value="Homme">Homme</option><option value="Femme">Femme</option></select>
     </div>
     <div class="row" style="margin-top:12px"><button class="btn" onclick="acceptOrganisateur()">Accepter l’invitation</button></div>
     <div id="org-msg" class="msg"></div>
@@ -69,7 +69,7 @@
       <label>Ton nom</label>
       <input id="j-name" placeholder="Prénom Nom">
       <label>Sexe</label>
-      <select id="j-sexe"><option>Homme</option><option>Femme</option></select>
+      <select id="j-sexe"><option value="Homme">Homme</option><option value="Femme">Femme</option></select>
     </div>
     <div id="j-contact">
       <label>Téléphone</label>
@@ -89,7 +89,7 @@
       <div id="jp-faiblesses" style="display:flex;flex-wrap:wrap;gap:4px"></div>
     </div>
     <label>Statut demandé</label>
-    <select id="j-statut"><option>Régulier</option><option>Remplaçant</option></select>
+    <select id="j-statut"><option value="Régulier">Régulier</option><option value="Remplaçant">Remplaçant</option></select>
     <div class="row" style="margin-top:14px"><button class="btn" onclick="requestJoin()">Envoyer ma demande</button></div>
     <div id="join-msg" class="msg"></div>
   </div>
@@ -188,7 +188,7 @@
       <label>Ton nom</label>
       <input id="mf-name" placeholder="Prénom Nom">
       <label>Sexe</label>
-      <select id="mf-sexe"><option>Homme</option><option>Femme</option></select>
+      <select id="mf-sexe"><option value="Homme">Homme</option><option value="Femme">Femme</option></select>
       <label>Téléphone</label>
       <input id="mf-tel" type="tel" placeholder="Ex. 514 555-0123">
       <label>Courriel</label>
@@ -356,10 +356,10 @@
     <label>Nom</label>
     <input id="f-name" placeholder="Ex. Marc-André">
     <label>Sexe</label>
-    <select id="f-sexe"><option>Homme</option><option>Femme</option></select>
+    <select id="f-sexe"><option value="Homme">Homme</option><option value="Femme">Femme</option></select>
     <div id="f-compte-note" class="muted hidden" style="margin-top:4px;font-size:13px">Ce joueur a un compte : il modifie lui-même son nom et son sexe dans « Ma fiche ». L'évaluation ci-dessous s'applique à cette ligue seulement.</div>
     <label>Statut</label>
-    <select id="f-statut"><option value="" disabled selected>Choisir son statut</option><option>Régulier</option><option>Remplaçant</option></select>
+    <select id="f-statut"><option value="" disabled selected>Choisir son statut</option><option value="Régulier">Régulier</option><option value="Remplaçant">Remplaçant</option></select>
     <div id="f-msg" class="warn"></div>
     <details class="legend">
       <summary>Légende des cotes</summary>
