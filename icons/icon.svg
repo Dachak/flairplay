@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Icône Flair Play : rondelle bleu glace lumineuse sur fond marine (couleurs de l'app) -->
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2d46"/>
+      <stop offset="1" stop-color="#0b1420"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.45" stop-color="#7fd3ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#7fd3ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="dessus" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bfeaff"/>
+      <stop offset="1" stop-color="#7fd3ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#fond)"/>
+  <circle cx="256" cy="262" r="210" fill="url(#halo)"/>
+  <!-- Côté de la rondelle -->
+  <path d="M116 236 v52 a140 58 0 0 0 280 0 v-52 z" fill="#2b8fc4"/>
+  <ellipse cx="256" cy="288" rx="140" ry="58" fill="#2b8fc4"/>
+  <!-- Dessus de la rondelle -->
+  <ellipse cx="256" cy="236" rx="140" ry="58" fill="url(#dessus)"/>
+  <ellipse cx="226" cy="222" rx="56" ry="16" fill="#ffffff" opacity="0.45"/>
+</svg>
