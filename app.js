@@ -206,6 +206,7 @@ const ICONES = {
   fiche: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   route: '<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>',
   courriel: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
+  lune: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
   sortir: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
   menu: '<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>',
   fermer: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
@@ -213,6 +214,20 @@ const ICONES = {
 document.querySelectorAll('[data-ico]').forEach(el => {
   el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[el.dataset.ico] || ''}</svg>`;
 });
+// Thème : sombre par défaut, clair au choix. Gardé sur l'appareil ; index.html l'applique dès le chargement.
+const THEME_KEY = 'flair-play-theme';
+function afficherTheme(){
+  const clair = document.documentElement.dataset.theme === 'light';
+  $('btn-theme').setAttribute('aria-checked', String(!clair));
+  document.querySelector('meta[name="theme-color"]').content = clair ? '#eef5fb' : '#0b1420';
+}
+window.changerTheme = () => {
+  const clair = document.documentElement.dataset.theme !== 'light';
+  if(clair) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+  try{ localStorage.setItem(THEME_KEY, clair ? 'light' : 'dark'); }catch(e){}
+  afficherTheme();
+};
+afficherTheme();
 // Menu : tiroir sur mobile (bouton ☰), toujours visible sur grand écran (CSS)
 // Navigation (onglets, menu) : on repart en haut de la page
 function hautDePage(){ window.scrollTo({ top: 0, behavior: 'instant' }); }
@@ -469,12 +484,12 @@ let swapSel = null; // {id, team} : joueur sélectionné avec ⇄
 let animIds = new Set(); // joueurs qui viennent d'être échangés
 let lastDiff = null;
 const CAP = {'Attaquant':6, 'Défenseur':4, 'Gardien':1};
-function sexColor(p){ return p.sexe==='Femme' ? '#f472b6' : p.sexe==='Homme' ? '#38bdf8' : 'var(--line)'; }
+function sexColor(p){ return p.sexe==='Femme' ? 'var(--femme)' : p.sexe==='Homme' ? 'var(--homme)' : 'var(--line)'; }
 // Bordure d'un joueur dans Équipes : bande pleine à gauche ; un remplaçant a en plus un contour pointillé
 // (mêmes couleurs que Joueurs et Présences : turquoise pour un homme, violet pour une femme)
 function bordureJoueur(p){
   if(statutOf(p) !== 'Remplaçant') return `border-left:5px solid ${sexColor(p)};padding-left:10px`;
-  const c = p.sexe==='Femme' ? '#a78bfa' : '#2dd4bf';
+  const c = p.sexe==='Femme' ? 'var(--rem-f)' : 'var(--rem-h)';
   return `border:2px dashed ${c};border-left:5px solid ${c};border-radius:10px;padding-left:10px;padding-right:6px;margin:3px 0`;
 }
 function sumCote(list){ return list.filter(Boolean).reduce((s,e)=>s+cv(pById(e.id).ratings[e.role]),0); }
@@ -734,15 +749,12 @@ window.placerJoueur = async (id, action) => {
   if(cible !== 'confirme'){ S.A = S.A.filter(x => x.id !== id); S.B = S.B.filter(x => x.id !== id); }
   await loadSeancePresences(); renderPresences(); renderTeams();
 };
-// Message pré-rempli : lien direct vers l'onglet Présences de la ligue
+// Message à coller dans le groupe : l'essentiel seulement (invitation, nom et date du match, lien vers l'onglet Présences)
 function texteMessage(){
-  const c = compteurs();
-  const base = location.href.split('?')[0].split('#')[0];
-  const url = base + '#ligue=' + currentLeague.id + '&onglet=presences';
-  return `Présences : ${currentSeance.nom || 'match'}${currentSeance.debut ? ' · ' + fmtDT(currentSeance.debut) : ''}\n`
-    + `Réponds ici : ${url}\n`
-    + `Date limite : ${fmtDT(currentSeance.date_limite)}\n`
-    + `Places : ${c.cap}`;
+  const url = location.href.split('?')[0].split('#')[0] + '#ligue=' + currentLeague.id + '&onglet=presences';
+  // « Nom - date » ; « Match - date » si le match n'a pas de nom
+  const nom = (currentSeance.nom || 'Match') + (currentSeance.debut ? ' - ' + fmtDT(currentSeance.debut) : '');
+  return `Confirmez votre présence\n${nom}\n${url}`;
 }
 function majApercuMessage(){
   if(!isAdmin() && !isStaff()) return;
@@ -1374,7 +1386,11 @@ window.confirmGoal = async () => {
 // Image dessinée exprès pour Messenger : noms et positions seulement, jamais de cote (règle v19)
 function imageEquipes(){
   const W = 1080, PAD = 48, GAP = 32, COL = (W - PAD * 2 - GAP) / 2;
-  const C = { fond:'#0b1420', carte:'#132033', ligne:'#26405f', texte:'#eaf2fb', gris:'#8ea6c2', A:'#3b82f6', B:'#ef4444' };
+  // L'image suit le thème : en mode clair, fond blanc et bandeaux en contour, pour l'imprimer sans gaspiller d'encre
+  const clair = document.documentElement.dataset.theme === 'light';
+  const C = clair
+    ? { fond:'#ffffff', ligne:'#c5d7ea', texte:'#10243b', gris:'#48617e', logo:'#0a639e', A:'#2563eb', B:'#dc2626' }
+    : { fond:'#0b1420', ligne:'#26405f', texte:'#eaf2fb', gris:'#8ea6c2', logo:'#7fd3ff', A:'#3b82f6', B:'#ef4444' };
   const POLICE = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   // Remplaçant : astérisque à droite du nom (légende en pied de page)
   const estRemp = e => !!pById(e.id) && statutOf(pById(e.id)) === 'Remplaçant';
@@ -1409,8 +1425,8 @@ function imageEquipes(){
 
   x.fillStyle = C.fond; x.fillRect(0, 0, W, H);
   // En-tête : application et ligue, puis le match
-  x.fillStyle = '#7fd3ff'; x.beginPath(); x.arc(PAD + 9, 62, 9, 0, Math.PI * 2); x.fill();
-  x.textBaseline = 'middle'; x.fillStyle = C.gris; x.font = `600 26px ${POLICE}`;
+  x.fillStyle = C.logo; x.beginPath(); x.arc(PAD + 9, 62, 9, 0, Math.PI * 2); x.fill();
+  x.textBaseline = 'middle'; x.fillStyle = clair ? C.texte : C.gris; x.font = `600 26px ${POLICE}`;
   x.fillText(couper('Flair Play · ' + ($('lg-name').textContent || ''), W - PAD * 2 - 30), PAD + 30, 62);
   x.fillStyle = C.texte; x.font = `800 42px ${POLICE}`;
   const titre = currentSeance ? (currentSeance.nom || 'Match') + (currentSeance.debut ? ' · ' + fmtDT(currentSeance.debut) : '') : 'Équipes';
@@ -1420,8 +1436,9 @@ function imageEquipes(){
     const px = PAD + i * (COL + GAP);
     let py = HAUT;
     // Bandeau coloré avec le nom de l'équipe
-    x.fillStyle = C[k]; arrondi(px, py, COL, BANDEAU, 16); x.fill();
-    x.fillStyle = '#ffffff'; x.font = `800 32px ${POLICE}`;
+    if(clair){ x.strokeStyle = C[k]; x.lineWidth = 4; arrondi(px + 2, py + 2, COL - 4, BANDEAU - 4, 14); x.stroke(); }
+    else { x.fillStyle = C[k]; arrondi(px, py, COL, BANDEAU, 16); x.fill(); }
+    x.fillStyle = clair ? C[k] : '#ffffff'; x.font = `800 32px ${POLICE}`;
     x.fillText(couper(S.names[k] || ('Équipe ' + k), COL - 40), px + 20, py + BANDEAU / 2);
     py += BANDEAU + 24;
     eq[k].forEach(([sec, noms]) => {
