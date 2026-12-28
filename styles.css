@@ -378,6 +378,10 @@
   .pa-filtre button.mini.on{background:var(--ice);border-color:var(--ice);color:var(--sur-ice)}
   .pa-note{border-style:dashed;color:var(--muted);font-size:14px}
   .pa-resume{font-size:16px;margin-bottom:6px}
+  .pa-virement{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+  .pa-virement-l{display:flex;align-items:center;gap:10px;margin-top:2px}
+  .pa-virement-l b{flex:1;min-width:0;overflow-wrap:anywhere;user-select:all}
+  .pa-virement-l button{flex:none}
   .pa-tot{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
   .pa-compteur{font-size:26px;font-weight:900;color:var(--vert-txt);margin:2px 0 4px}
   .pa-ligne{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}

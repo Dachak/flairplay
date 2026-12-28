@@ -2453,7 +2453,7 @@ async function paCharger(){
   if(!currentLeague || !sb) return;
   PA = PA || paEtatVide();
   if(isAdmin()){
-    const { data, error } = await sb.from('saisons').select('id,nom,date_debut,date_fin,total,prix_remplacant,publiee')
+    const { data, error } = await sb.from('saisons').select('id,nom,date_debut,date_fin,total,prix_remplacant,publiee,info_virement')
       .eq('league_id', currentLeague.id).order('date_debut', { ascending: false });
     if(error) return say('pa-msg', 'Erreur de chargement des paiements : ' + error.message, false);
     PA.saisons = data || [];
@@ -2466,6 +2466,11 @@ async function paCharger(){
     const vues = new Map();
     PA.mes.forEach(r => { if(!vues.has(r.saison_id)) vues.set(r.saison_id, { id: r.saison_id, nom: r.saison_nom, date_debut: r.date_debut, date_fin: r.date_fin, publiee: true }); });
     PA.saisons = [...vues.values()];
+    // Information pour virement : lisible par les membres dans une saison publiée (RLS)
+    if(PA.saisons.length){
+      const { data: inf } = await sb.from('saisons').select('id,info_virement').in('id', PA.saisons.map(x => x.id));
+      (inf || []).forEach(x => { const v = PA.saisons.find(y => y.id === x.id); if(v) v.info_virement = x.info_virement; });
+    }
     if(!PA.saisons.some(s => s.id === PA.saisonId)) PA.saisonId = saisonParDefaut(PA.saisons);
   }
   $('pa-msg').textContent = '';
@@ -2589,11 +2594,19 @@ function rendrePaiementsJoueur(){
     <div class="pa-resume"><b>Payé ${argent(recu)}</b> sur ${argent(du)}</div>
     <div class="pres-bar"><span style="width:${pct}%"></span></div>
     <div class="muted">Reste à payer : ${argent(Math.max(0, du - recu))}</div>
-    ${aRembourser > 0.005 ? `<div class="muted">À te rembourser par le capitaine : ${argent(aRembourser)}</div>` : ''}</div>`;
+    ${aRembourser > 0.005 ? `<div class="muted">À te rembourser par le capitaine : ${argent(aRembourser)}</div>` : ''}
+    ${s && s.info_virement ? `<div class="pa-virement"><div class="muted">Envoie tes virements à</div>
+      <div class="pa-virement-l"><b>${esc(s.info_virement)}</b><button class="mini" onclick="paCopierVirement()">Copier</button></div></div>` : ''}</div>`;
   if(reg.length) h += `<div class="card"><h3>Échéances</h3>${reg.map((r, i) => paLigneHTML(`Paiement ${i + 1}`, r)).join('')}</div>`;
   if(rem.length) h += `<div class="card"><h3>Matchs comme remplaçant</h3>${rem.map(r => paLigneHTML(`${r.seance_nom || 'Match'} · ${fmtJour(r.date_due)}`, r)).join('')}</div>`;
   $('pa-contenu').innerHTML = h;
 }
+
+window.paCopierVirement = async () => {
+  const s = paSaison(); if(!s || !s.info_virement) return;
+  try{ await navigator.clipboard.writeText(s.info_virement); say('pa-msg', 'Copié : ' + s.info_virement, true); }
+  catch(e){ say('pa-msg', 'Copie impossible : sélectionne le texte à la main.', false); }
+};
 
 /* Capitaine : suivi */
 function rendreSuivi(){
@@ -2797,6 +2810,14 @@ function rendreReglages(){
     <label for="pa-s-prix">Prix par match pour un remplaçant ($)</label>
     <input id="pa-s-prix" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(s.prix_remplacant) > 0 ? Number(s.prix_remplacant).toFixed(2) : ''}" oninput="paMarquer()">
     <div class="muted seance-aide">Facturé automatiquement à chaque remplaçant confirmé à un match de la saison. Rien à ajouter : il apparaît dans Suivi, onglet Remplaçants.</div>
+    <label for="pa-s-virement">Information pour virement</label>
+    <input id="pa-s-virement" type="text" maxlength="200" placeholder="email@example.com ou téléphone" value="${esc(s.info_virement || '')}" data-ref="${esc(s.info_virement || '')}" oninput="paVirementChange()">
+    <div id="pa-s-virement2-box" class="hidden">
+      <label for="pa-s-virement2">Confirme l’information pour virement</label>
+      <input id="pa-s-virement2" type="text" maxlength="200" placeholder="Retape le courriel ou le téléphone" autocomplete="off" oninput="paVirementChange()" onpaste="return false">
+      <div id="pa-s-virement-ok" class="pa-somme"></div>
+    </div>
+    <div class="muted seance-aide">Où les joueurs envoient leurs virements. Ils la voient dans Paiements, sous le montant de la saison.</div>
     </div>
     <div class="card"><h3>Échéances</h3>
     <p class="muted" style="margin-top:0">Montant à recevoir de toute la ligue à chaque date. Chaque joueur en paie sa part.</p>
@@ -2833,12 +2854,31 @@ function rendreReglages(){
 function paEtatReglages(){
   if(!$('pa-s-nom')) return '';
   return JSON.stringify({ n: $('pa-s-nom').value.trim(), d: $('pa-s-debut').value, f: $('pa-s-fin').value, t: paTotalSaisi(),
-    p: Math.round(Number($('pa-s-prix').value || 0) * 100),
+    p: Math.round(Number($('pa-s-prix').value || 0) * 100), v: $('pa-s-virement').value.trim(),
     e: PA.echBrouillon.map(e => [e.id || '', e.date || '', Math.round(Number(e.montant || 0) * 100)]),
     j: [...PA.parts].sort((a, b) => a.id < b.id ? -1 : 1).map(p => [p.id, p.part, p.arrivee || '', p.depart || '', p.depart ? p.mode : '', p.remplace || '']) });
 }
 function paModifie(){ return !!(PA && PA.vue === 'reglages' && PA.refReglages && $('pa-s-nom') && paEtatReglages() !== PA.refReglages); }
 function paQuitterOk(){ return !paModifie() || confirm('Des modifications de la saison ne sont pas enregistrées. Les abandonner ?'); }
+// Information pour virement : à retaper quand elle change, pour éviter une erreur de frappe
+function paVirementErreur(){
+  const v1 = $('pa-s-virement'), v2 = $('pa-s-virement2');
+  if(!v1 || !v2) return '';
+  const a = v1.value.trim();
+  if(a === (v1.dataset.ref || '').trim() || a === '') return '';
+  if(v2.value.trim() !== a) return 'Les deux informations pour virement ne sont pas identiques.';
+  return '';
+}
+window.paVirementChange = () => {
+  const v1 = $('pa-s-virement'), a = v1.value.trim();
+  const change = a !== '' && a !== (v1.dataset.ref || '').trim();
+  $('pa-s-virement2-box').classList.toggle('hidden', !change);
+  if(!change) $('pa-s-virement2').value = '';
+  const ok = $('pa-s-virement-ok'), b = $('pa-s-virement2').value.trim();
+  ok.className = 'pa-somme' + (b ? (b === a ? ' ok' : ' bad') : '');
+  ok.textContent = !b ? '' : b === a ? 'Les deux sont identiques ✓' : 'Pas identique au premier champ';
+  paMarquer();
+};
 window.paMarquer = () => {
   const m = paModifie();
   if($('pa-modifie')) $('pa-modifie').classList.toggle('hidden', !m);
@@ -3009,9 +3049,12 @@ async function paEnregistrerReglages(){
   if(!nom) return refus('Entre le nom de la saison.');
   if(!debut || !fin || fin < debut) return refus('Vérifie les dates de début et de fin.');
   if(PA.echBrouillon.some(e => !e.date || !(Number(e.montant) > 0))) return refus('Chaque échéance doit avoir une date et un montant.');
+  const errVir = paVirementErreur();
+  if(errVir){ $('pa-s-virement2').focus(); return refus(errVir); }
   const prix = Math.round(Number($('pa-s-prix').value || 0) * 100) / 100;
   const { error } = await sb.rpc('enregistrer_saison', {
     p_saison: PA.saisonId, p_nom: nom, p_debut: debut, p_fin: fin, p_total: paTotalSaisi(), p_prix_remplacant: prix,
+    p_info_virement: $('pa-s-virement').value.trim(),
     p_echeances: PA.echBrouillon.map(e => ({ id: e.id || null, date: e.date, montant: Math.round(Number(e.montant) * 100) / 100 })),
     p_joueurs: PA.parts.map(p => ({ player_id: p.id, part: p.part, arrivee: p.arrivee || null, depart: p.depart || null,
       mode: p.depart ? (p.mode || 'repartir') : 'repartir', remplace: p.remplace || null }))
