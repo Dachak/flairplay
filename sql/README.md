@@ -24,4 +24,4 @@ Les fichiers antérieurs (`supabase-schema.sql` v1, v2, v3) sont remplacés par 
 | 16 | supabase-schema-v18-securite.sql | Correctifs de sécurité : invitations, inscriptions, fiches, créateur de ligue, accès anonyme | exécuté (développement et production) |
 | 17 | supabase-schema-v19-evaluations-privees.sql | Évaluations (cotes, forces, faiblesses) visibles par le staff seulement ; liste des joueurs sans cote pour les membres | exécuté (développement et production) |
 | 18 | supabase-schema-v20-invitation-deja-membre.sql | Lien d’invitation : un joueur déjà dans la ligue y est amené directement ; demande déjà en attente signalée | exécuté (développement et production) |
-| 19 | supabase-schema-v21-paiements.sql | Paiements : saisons, échéances, parts des joueurs, paiements reçus ; le capitaine gère, chaque joueur voit seulement les siens | à jouer en développement, puis en production après la fusion |
+| 19 | supabase-schema-v21-paiements.sql | Paiements : saisons, échéances, parts des joueurs, paiements reçus ; le capitaine gère, chaque joueur voit seulement les siens | exécuté (développement et production) |

@@ -19,6 +19,7 @@ Faite le 2026-12-10 : GitHub Pages sur `https://flairplay.dweb.ca` (HTTPS), DNS 
 
 ## Fonctions futures
 
+- **Équipes régulières** (priorité 2 de la feuille de route) : garder les mêmes équipes toutes les semaines (mêmes joueurs, même nom), et ne les ajuster que selon les absences et les remplaçants confirmés, au lieu de les générer à chaque match. À penser avec le chantier des saisons (équipes propres à chaque saison).
 - Page publique des équipes (lecture seule, sans connexion).
 - Chanson de célébration et annonceur maison.
 - **Saisons pour toute l'app** (prochain gros changement, dans sa propre PR) : une ligue a plusieurs saisons (p. ex. hiver, été), et chaque saison a ses propres données : joueurs réguliers et remplaçants, matchs et présences, statistiques, paiements. Il faudra choisir la saison affichée, passer d'une saison à l'autre, et prévoir le passage des données actuelles vers une première saison. En attendant, Paiements ne permet qu'une saison par ligue (« Nouvelle saison » est grisé, « Fonction à venir », et la base refuse une deuxième saison).
