@@ -283,7 +283,7 @@
 </section>
 </main></div>
 <div id="view-league" class="hidden">
-<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><button class="menu-btn" onclick="toggleMenu(true)" aria-label="Ouvrir le menu"><span class="ico" data-ico="menu"></span></button></header><div class="who-sous" data-who></div>
+<header><span class="puck"></span><h1 class="app-name">Flair Play</h1><span class="who" data-who></span><button class="menu-btn" onclick="toggleMenu(true)" aria-label="Ouvrir le menu"><span class="ico" data-ico="menu"></span><span class="badge acces-badge menu-badge hidden"></span></button></header><div class="who-sous" data-who></div>
 <div id="support-banner" class="card warn hidden" style="margin:10px 16px 0"></div>
 <nav>
   <button data-tab="joueurs" class="on"><span class="ico" data-ico="joueurs"></span><span>Joueurs</span></button>
@@ -291,9 +291,13 @@
   <button data-tab="equipes"><span class="ico" data-ico="equipes"></span><span>Équipes</span></button>
   <button data-tab="match"><span class="ico" data-ico="match"></span><span>Match</span></button>
   <button data-tab="stats"><span class="ico" data-ico="stats"></span><span>Stats</span></button>
+  <button data-tab="paiements"><span class="ico" data-ico="paiements"></span><span>Paiements</span><span class="badge pa-badge hidden"></span></button>
   <button data-tab="acces" class="nav-acces hidden"><span class="ico" data-ico="acces"></span><span>Accès</span><span class="badge acces-badge hidden"></span></button>
 </nav>
 <main>
+
+<!-- Alerte de paiement (en retard ou dû dans 14 jours) : sur tous les onglets, fermable pour la visite -->
+<div id="pa-alerte" class="pa-alerte hidden" role="status"></div>
 
 <article class="lg-card" aria-label="Ligue">
   <div class="lg-band"></div>
@@ -552,6 +556,41 @@
   <div class="card"><h3>Matchs terminés</h3><div id="history"></div></div>
 </section>
 
+<section id="tab-paiements" class="hidden">
+  <!-- Capitaine : deux vues -->
+  <div id="pa-vues" class="row pa-vues hidden">
+    <button class="seg" id="pa-vue-suivi" onclick="paVue('suivi')">Suivi</button>
+    <button class="seg" id="pa-vue-reglages" onclick="paVue('reglages')">Réglages</button>
+  </div>
+  <div id="pa-saison-box" class="card hidden">
+    <label for="pa-saison" style="margin-top:0">Saison</label>
+    <select id="pa-saison" onchange="paChoisirSaison(this.value)"></select>
+    <div id="pa-saison-vide" class="muted hidden">Aucune saison pour l’instant.</div>
+    <!-- Capitaine, vue Réglages : créer une saison (formulaire séparé, vide), comme « Nouveau match » -->
+    <div id="pa-saison-admin" class="hidden">
+      <button id="pa-btn-nouvelle" class="btn ghost" onclick="paNouvelle(true)" style="width:100%;margin-top:26px">+ Nouvelle saison</button>
+      <div id="pa-nouvelle-note" class="muted seance-aide hidden">Fonction à venir : une seule saison par ligue pour l’instant.</div>
+      <div id="pa-nouvelle" class="seance-box hidden">
+        <div class="seance-box-h">Nouvelle saison</div>
+        <label for="pa-n-nom">Nom</label>
+        <input id="pa-n-nom" placeholder="Ex. Hiver 2027" maxlength="60">
+        <div class="grid2">
+          <div><label for="pa-n-debut">Début</label><input id="pa-n-debut" type="date"></div>
+          <div><label for="pa-n-fin">Fin</label><input id="pa-n-fin" type="date"></div>
+        </div>
+        <div class="muted seance-aide">Les joueurs réguliers de la ligue y sont inscrits d’office. La saison reste un brouillon, invisible des joueurs, tant que tu ne la publies pas.</div>
+        <div class="actions">
+          <button class="btn" onclick="paCreerSaison()">Créer la saison</button>
+          <button id="pa-n-annuler" class="small btn-rouge" onclick="paNouvelle(false)">Annuler</button>
+        </div>
+        <div id="pa-n-msg" class="msg"></div>
+      </div>
+    </div>
+  </div>
+  <div id="pa-contenu"></div>
+  <div id="pa-msg" class="msg"></div>
+</section>
+
 <section id="tab-stats" class="hidden">
   <div class="card">
     <h3>Classement des pointeurs</h3>
@@ -577,6 +616,7 @@
     <button class="sn-item" data-tab="equipes"><span class="ico" data-ico="equipes"></span><span>Équipes</span></button>
     <button class="sn-item" data-tab="match"><span class="ico" data-ico="match"></span><span>Match</span></button>
     <button class="sn-item" data-tab="stats"><span class="ico" data-ico="stats"></span><span>Stats</span></button>
+    <button class="sn-item" data-tab="paiements"><span class="ico" data-ico="paiements"></span><span>Paiements</span><span class="badge pa-badge hidden"></span></button>
     <button class="sn-item nav-acces hidden" data-tab="acces"><span class="ico" data-ico="acces"></span><span>Accès</span><span class="badge acces-badge hidden"></span></button>
   </div>
   <div class="sn-links">

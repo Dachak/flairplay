@@ -347,3 +347,101 @@
   .member .n.n-cote{display:flex;align-items:baseline;gap:4px;min-width:0}
   .member .n-nom{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .member .n-cote .cote{flex-shrink:0;white-space:nowrap}
+  /* ---------- Paiements ---------- */
+  .pa-vues{gap:8px;margin-bottom:12px}
+  .pa-alerte{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:8px 8px 8px 12px;border-radius:12px;border:1px solid var(--or);background:rgba(245,185,66,.14);font-size:14px;color:var(--text)}
+  .pa-alerte.grave{border-color:#dc2626;background:rgba(220,38,38,.14)}
+  .pa-alerte.hidden,.pa-alerte.hors-onglet{display:none}
+  .pa-alerte-txt{flex:1;min-width:0}
+  .pa-alerte-x{flex-shrink:0;width:36px;height:36px;border:none;border-radius:8px;background:transparent;color:var(--muted);font-size:22px;line-height:1;cursor:pointer}
+  .pa-alerte-ligne{margin:0 0 12px;padding:8px 12px;border-radius:12px;border:1px solid var(--or);color:var(--or);font-size:14px;font-weight:700}
+  .pa-alerte-ligne.grave{border-color:var(--rouge-txt);color:var(--rouge-txt)}
+  /* Badge orange : seulement des paiements à venir (rouge dès qu'un paiement est en retard) */
+  .badge.pa-badge.bientot{background:#f59e0b;color:#1f1300}
+  .pa-modifie{color:var(--or);font-weight:700;font-size:14px;margin:2px 2px 6px}
+  #pa-btn-enr.attente{box-shadow:0 0 0 3px var(--or)}
+  .pa-nouveaux{display:flex;gap:10px;align-items:center;margin:0 0 12px;padding:8px 10px;border-radius:10px;border:1px solid var(--or);background:rgba(245,185,66,.12);font-size:13px;color:var(--text)}
+  .pa-nouveaux > span{flex:1;min-width:0}
+  .pa-nouveaux button{flex:none}
+  .pa-hors{flex:1;min-width:0;line-height:1.4}
+  .pa-hors ul{margin:6px 0;padding-left:18px}
+  .pa-hors li{margin:4px 0}
+  .pa-hors .muted{font-size:13px}
+  .pa-tout{margin:0 0 12px}
+  .pa-tout p{margin:6px 0}
+  .pa-flash{margin:0 0 12px;padding:8px 12px;border-radius:10px;border:1px solid var(--vert-txt);color:var(--vert-txt);font-size:14px;font-weight:700}
+  .pa-filtre{display:flex;justify-content:flex-end;margin:0 0 10px}
+  .pa-filtre button.mini.on{background:var(--ice);border-color:var(--ice);color:var(--sur-ice)}
+  .pa-note{border-style:dashed;color:var(--muted);font-size:14px}
+  .pa-resume{font-size:16px;margin-bottom:6px}
+  .pa-tot{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+  .pa-compteur{font-size:26px;font-weight:900;color:var(--vert-txt);margin:2px 0 4px}
+  .pa-ligne{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+  .pa-l-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .pa-l-mt{font-weight:700;white-space:nowrap}
+  .pa-pastille{flex-shrink:0;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .pa-pastille.paye{border-color:var(--vert-txt);color:var(--vert-txt);background:rgba(22,163,74,.12)}
+  .pa-pastille.partiel,.pa-pastille.bientot,.pa-pastille.rembourser{border-color:var(--or);color:var(--or);background:rgba(245,185,66,.12)}
+  .pa-pastille.retard{border-color:var(--rouge-txt);color:var(--rouge-txt);background:rgba(220,38,38,.12)}
+  .pa-j-h{display:flex;align-items:center;gap:8px}
+  .pa-j-nom{flex:1;min-width:0;font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pa-chips{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .pa-chip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 10px;width:100%;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);color:var(--text);font-size:13px;text-align:left;cursor:pointer}
+  .pa-chip.paye{border-color:var(--vert-txt)}
+  .pa-chip.paye .pa-chip-st{color:var(--vert-txt)}
+  .pa-chip.partiel,.pa-chip.bientot,.pa-chip.rembourser{border-color:var(--or)}
+  .pa-chip.partiel .pa-chip-st,.pa-chip.bientot .pa-chip-st,.pa-chip.rembourser .pa-chip-st{color:var(--or)}
+  .pa-chip.retard{border-color:var(--rouge-txt)}
+  .pa-chip.retard .pa-chip-st{color:var(--rouge-txt)}
+  .pa-chip.sel{box-shadow:0 0 0 2px var(--ice)}
+  .pa-chip-st{font-weight:700}
+  .pa-edit{border:1px solid var(--ice);border-radius:12px;padding:10px 12px;margin-top:10px}
+  .pa-edit.hidden{display:none}
+  @media (max-width:600px){ .pa-e-btns{flex-direction:column} .pa-e-btns > button{flex:none;width:100%} }
+  .pa-rappel textarea{width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);color:var(--text);font:14px/1.4 system-ui,sans-serif;resize:vertical}
+  a.pa-lien{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;flex:1 1 0;min-width:0;min-height:44px;padding:10px 16px;border-radius:12px;background:var(--ice);color:var(--sur-ice);font-size:15px;font-weight:700;text-align:center}
+  .pa-aide{font-size:13px;margin:2px 2px 6px}
+  .pa-total{display:flex;gap:8px;align-items:center}
+  .pa-total input{flex:1;min-width:0}
+  .pa-pub{border-color:var(--vert-txt);color:var(--vert-txt)}
+  .pa-ech-btns{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+  .pa-ech-btns > button{width:100%}
+  .pa-ech{display:grid;grid-template-columns:minmax(0,1fr) 120px 36px;gap:8px;align-items:center;margin-bottom:8px}
+  .pa-ech input{padding:10px}
+  .pa-somme{margin-top:10px;font-size:14px}
+  .pa-somme.ok{color:var(--vert-txt)}
+  .pa-somme.bad{color:var(--rouge-txt)}
+  .pa-pj{display:grid;grid-template-columns:minmax(0,1fr) 82px auto 32px;gap:6px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+  .pa-pj-nom{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pa-pj select{padding:8px 4px 8px 8px}
+  .pa-pj-mt{text-align:right;font-weight:700;white-space:nowrap;font-size:14px}
+  /* Arrivée, départ et remplacement en cours de saison */
+  .pa-pj-info{display:block;white-space:normal;font-weight:400;font-size:12px;line-height:1.35;margin-top:2px}
+  .pa-pj.remp .pa-pj-nom::before{content:'↳ ';color:var(--muted);font-weight:400}
+  .pa-pj-part{text-align:center;font-size:14px}
+  .pa-pj-edit{margin:0 0 10px}
+  .pa-dates{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .pa-dates input{min-width:0;width:100%}
+  @media (max-width:600px){ .pa-dates{grid-template-columns:minmax(0,1fr)} }
+  .pa-modes{border:1px solid var(--line);border-radius:10px;padding:6px 12px 8px;margin:12px 0 0}
+  .pa-modes legend{font-size:14px;font-weight:700;color:var(--text);padding:0 4px}
+  label.pa-radio{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;cursor:pointer;font-size:14px;color:var(--text)}
+  .pa-radio input{width:auto;min-height:0;margin:3px 0 0;flex:none}
+  .pa-radio > span{display:flex;flex-direction:column;gap:1px}
+  .pa-radio .muted{font-size:13px}
+  .pa-pj-ligue{margin-top:8px;font-size:13px;color:var(--or)}
+  .pa-j-info{font-size:13px;margin:-2px 0 8px}
+  .pa-note-remb{color:var(--or);font-size:14px;margin:6px 0}
+  .pa-retrait{display:flex;gap:10px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  .pa-retrait .muted{font-size:12px}
+  .pa-retrait button{flex:none}
+  .pa-ajout{display:flex;gap:8px;margin-top:10px}
+  .pa-ajout select{flex:1;min-width:0}
+  /* Téléphone : la barre du bas garde 6 onglets ; Accès passe dans le menu ☰ (badge des demandes sur le bouton du menu) */
+  .menu-btn{position:relative}
+  .menu-btn .badge{position:absolute;top:-6px;right:-6px;margin:0}
+  @media (max-width:899px){
+    nav .nav-acces{display:none}
+    body.vue-ligue.est-staff .sn-league{display:flex}
+    .sn-league .sn-item:not(.nav-acces){display:none}
+  }

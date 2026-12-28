@@ -108,6 +108,7 @@ function newUuid(){
 async function refreshLeague(){
   if(!currentLeague || !sb) return;
   updateAccessBadge();
+  paRafraichir();
   if(!$('tab-joueurs').classList.contains('hidden') && await loadLeaguePlayers()) renderPlayers();
   if(!$('tab-presences').classList.contains('hidden')){ await loadSeancePresences(); renderPresences(); }
   if(!$('tab-match').classList.contains('hidden')){ await loadCurrentMatch(); renderMatch(); }
@@ -201,6 +202,7 @@ const ICONES = {
   equipes: '<path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7m0-18H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7m0-18v18"/>',
   match: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   stats: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  paiements: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   acces: '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
   ligues: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
   fiche: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
@@ -235,6 +237,7 @@ window.toggleMenu = open => { document.body.classList.toggle('menu-ouvert', !!op
 document.addEventListener('keydown', e => { if(e.key === 'Escape') toggleMenu(false); });
 window.menuGo = dest => {
   toggleMenu(false);
+  if(typeof paQuitterOk === 'function' && !paQuitterOk()) return; // modifications de saison non enregistrées
   hautDePage();
   if(dest === 'home') showHome();
   else if(dest === 'fiche') showMyFiche();
@@ -245,10 +248,12 @@ window.menuGo = dest => {
 // Onglets de la ligue : barre du bas (mobile) et menu latéral (grand écran) partagent data-tab
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { toggleMenu(false); showTab(b.dataset.tab); hautDePage(); });
 function showTab(t){
+  if(typeof paQuitterOk === 'function' && !paQuitterOk()) return; // modifications de saison non enregistrées
   if(t !== 'roadmap') setDeepLink(t);
-  ['joueurs','presences','equipes','match','stats','acces'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
+  ['joueurs','presences','equipes','match','stats','paiements','acces'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab===t));
   document.querySelector('.lg-card').classList.toggle('hidden', t==='roadmap'); // pas de carte ligue sur la feuille de route
+  $('pa-alerte').classList.toggle('hors-onglet', t==='roadmap' || t==='paiements');
   if(t==='roadmap') renderSugg();
   if(t==='joueurs' && currentLeague) loadLeaguePlayers().then(ok => { if(ok) renderPlayers(); });
   if(t==='stats') loadFinishedMatches().then(renderStats);
@@ -257,6 +262,7 @@ function showTab(t){
   // Match : recharge aussi les équipes et le match en cours (ils ont pu être faits sur un autre appareil)
   if(t==='match') Promise.all([loadFinishedMatches(), refreshTeamsFromDb().then(loadCurrentMatch)]).then(renderMatch);
   if(t==='acces'){ loadLinks(); loadRequests(); }
+  if(t==='paiements') paCharger();
 }
 
 /* ---------- formulaire joueur ---------- */
@@ -1811,6 +1817,7 @@ async function signUp(){
 }
 window.signOut = async () => {
   await sb.auth.signOut();
+  try{ Object.keys(sessionStorage).filter(k => k.startsWith('fp-pa-alerte-')).forEach(k => sessionStorage.removeItem(k)); }catch(e){}
   currentUser = null; myName = null; renderWho(); leagueCache = []; currentLeague = null;
   showAuth();
 };
@@ -2271,6 +2278,10 @@ window.openLeague = async id => {
   $('lg-desc').textContent = l.description || '';
   $('lg-logo').innerHTML = l.logo ? `<img src="${l.logo}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">` : DEFAULT_LOGO;
   document.querySelectorAll('.nav-acces').forEach(el => el.classList.toggle('hidden', !isStaff()));
+  document.body.classList.toggle('est-staff', isStaff()); // téléphone : Accès passe dans le menu ☰
+  PA = paEtatVide(); paNouvelle(false);
+  $('pa-contenu').innerHTML = ''; $('pa-alerte').classList.add('hidden');
+  document.querySelectorAll('.pa-badge').forEach(b => b.classList.add('hidden'));
   $('btn-edit-league').classList.toggle('hidden', !isAdmin());
   $('add-row').classList.toggle('hidden', !isStaff()); // la rangée entière, pour ne pas garder son espace
   // Tri par cote : réservé à ceux qui voient les cotes (sinon l'ordre révélerait le classement)
@@ -2280,6 +2291,7 @@ window.openLeague = async id => {
   $('sauv-card').classList.toggle('hidden', !isSuperAdmin);
   clearInterval(badgeTimer); badgeTimer = setInterval(refreshLeague, 60000);
   updateAccessBadge();
+  paAlertes();
   showView('league'); showTab('joueurs'); hautDePage();
   $('player-list').innerHTML = '<div class="card muted">Chargement…</div>';
   await loadLeaguePlayers();
@@ -2347,6 +2359,796 @@ window.decide = async (id, fn) => {
   if(fn === 'approve_request') await loadLeaguePlayers();
   loadRequests();
 };
+
+/* ---------- Paiements : saisons, échéances, suivi (v21) ---------- */
+// Capitaine (et super admin) : vues Suivi et Réglages. Les autres membres : leurs propres paiements.
+// Les montants dus sont calculés dans la base (dus_saison) ; ici, seulement l'aperçu des Réglages.
+let PA = null;
+function paEtatVide(){
+  return { vue: 'suivi', onglet: 'reg', saisons: [], saisonId: null, mes: [], suivi: [], echeances: [], echBrouillon: [], parts: [], ouvert: null, rappel: null, pjOuvert: null, filtreRetard: false, refReglages: '', horsSaison: [], toutOuvert: false };
+}
+const argent = n => Number(n || 0).toLocaleString('fr-CA', { style: 'currency', currency: 'CAD' });
+const fmtJour = d => {
+  if(!d) return '—';
+  const [y, m, j] = String(d).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, j).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+function aujourdhui(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function joursAvant(date, auj = aujourdhui()){
+  const a = new Date(auj + 'T00:00:00'), b = new Date(String(date).slice(0, 10) + 'T00:00:00');
+  return Math.round((b - a) / 86400000);
+}
+const resteDu = r => Math.max(0, Number(r.du) - Number(r.recu || 0));
+// Statut d'un montant dû : paye, retard, partiel, bientot (dans les 14 jours), avenir,
+// ou rembourser (reçu alors que plus rien n'est dû, p. ex. échéance payée d'avance puis départ)
+function statutPaiement(du, recu, date, auj = aujourdhui()){
+  du = Number(du) || 0; recu = Number(recu) || 0;
+  if(du <= 0 && recu > 0) return 'rembourser';
+  if(du <= 0 || recu >= du - 0.005) return 'paye';
+  const j = joursAvant(date, auj);
+  if(j < 0) return 'retard';
+  if(recu > 0) return 'partiel';
+  return j <= 14 ? 'bientot' : 'avenir';
+}
+const STATUTS = { paye: 'Payé ✓', retard: 'En retard', partiel: 'Partiel', bientot: 'À venir', avenir: 'À venir', rembourser: 'À rembourser' };
+// Non payé, en retard ou dû dans les 14 jours : alerte et rappel
+const enAlerte = (r, auj = aujourdhui()) => resteDu(r) > 0.005 && joursAvant(r.date_due, auj) <= 14;
+// Aperçu des Réglages : même calcul que la base (dus_saison). Chaque échéance est partagée, au cent près
+// (plus fort reste), entre les places présentes à sa date. Une place = un joueur et son remplaçant éventuel.
+// parts : [{ id, part, arrivee, depart, mode ('repartir' | 'ligue'), remplace }]
+// Renvoie le total de chaque joueur et la somme absorbée par la ligue (départs « ligue »).
+function dusApercu(echs, parts, auj = aujourdhui()){
+  const res = new Map(parts.map(p => [p.id, 0]));
+  let ligue = 0;
+  const places = parts.filter(p => !p.remplace).map(a => ({ a, b: parts.find(p => p.remplace === a.id) }));
+  // Rang de chaque échéance (date, puis id) : à reste égal, le cent de plus tourne d'une place à l'autre
+  const cle = e => (e.date || auj) + '|' + (e.id || '');
+  const rangs = [...echs].sort((x, y) => cle(x) < cle(y) ? -1 : cle(x) > cle(y) ? 1 : 0);
+  echs.forEach(e => {
+    const k = rangs.indexOf(e);
+    const d = e.date || auj, M = Math.round(Number(e.montant || 0) * 100);
+    const pool = [];
+    places.forEach(({ a, b }) => {
+      let qui;
+      if(a.arrivee && d < a.arrivee) qui = 'hors';
+      else if(!a.depart || d < a.depart) qui = a.id;
+      else if(b && d >= (b.arrivee || a.depart)) qui = (!b.depart || d < b.depart) ? b.id : b.mode === 'ligue' ? 'ligue' : 'hors';
+      else qui = a.mode === 'ligue' ? 'ligue' : 'hors';
+      if(qui !== 'hors') pool.push({ place: a.id, part: Number(a.part), qui });
+    });
+    const W = pool.reduce((s, x) => s + x.part, 0);
+    if(!(W > 0) || !(M > 0)) return;
+    const np = pool.length;
+    [...pool].sort((x, y) => x.place < y.place ? -1 : 1).forEach((x, i) => { x.tour = (i + np - k % np) % np; });
+    pool.forEach(x => { const v = M * x.part / W; x.c = Math.floor(v + 1e-6); x.r = v - x.c; });
+    let n = M - pool.reduce((s, x) => s + x.c, 0);
+    [...pool].sort((x, y) => (y.r - x.r) || (x.tour - y.tour)).forEach(x => { if(n > 0){ x.c++; n--; } });
+    pool.forEach(x => { if(x.qui === 'ligue') ligue += x.c; else res.set(x.qui, res.get(x.qui) + x.c); });
+  });
+  res.forEach((v, k) => res.set(k, v / 100));
+  return { parJoueur: res, ligue: ligue / 100 };
+}
+function texteRappel(nom, items, ligue, url){
+  const prenom = String(nom || '').trim().split(/\s+/)[0] || '';
+  const auj = aujourdhui();
+  const lignes = items.map(r => {
+    const quoi = r.genre === 'remplacant' ? `pour le match ${r.seance_nom ? r.seance_nom + ' ' : ''}du ${fmtJour(r.date_due)}` : `dû le ${fmtJour(r.date_due)}`;
+    return `- ${argent(resteDu(r))} ${quoi}${joursAvant(r.date_due, auj) < 0 ? ' (en retard)' : ''}`;
+  });
+  return `Bonjour ${prenom},\n\nPetit rappel de paiement pour ${ligue} :\n${lignes.join('\n')}\n\nDétails dans Flair Play : ${url}\n\nMerci !`;
+}
+const paSaison = () => PA && PA.saisons.find(s => s.id === PA.saisonId);
+function saisonParDefaut(list){
+  const auj = aujourdhui();
+  const c = list.find(s => s.date_debut <= auj && auj <= s.date_fin);
+  return (c || list[0] || {}).id || null;
+}
+const lienPaiements = () => location.href.split('?')[0].split('#')[0] + '#ligue=' + currentLeague.id + '&onglet=paiements';
+const somme = (arr, f) => arr.reduce((a, x) => a + Number(f(x) || 0), 0);
+
+async function paCharger(){
+  if(!currentLeague || !sb) return;
+  PA = PA || paEtatVide();
+  if(isAdmin()){
+    const { data, error } = await sb.from('saisons').select('id,nom,date_debut,date_fin,total,prix_remplacant,publiee')
+      .eq('league_id', currentLeague.id).order('date_debut', { ascending: false });
+    if(error) return say('pa-msg', 'Erreur de chargement des paiements : ' + error.message, false);
+    PA.saisons = data || [];
+    if(!PA.saisons.some(s => s.id === PA.saisonId)) PA.saisonId = saisonParDefaut(PA.saisons);
+    await paChargerSaison();
+  } else {
+    const { data, error } = await sb.rpc('mes_paiements', { p_league: currentLeague.id });
+    if(error) return say('pa-msg', 'Erreur de chargement des paiements : ' + error.message, false);
+    PA.mes = data || [];
+    const vues = new Map();
+    PA.mes.forEach(r => { if(!vues.has(r.saison_id)) vues.set(r.saison_id, { id: r.saison_id, nom: r.saison_nom, date_debut: r.date_debut, date_fin: r.date_fin, publiee: true }); });
+    PA.saisons = [...vues.values()];
+    if(!PA.saisons.some(s => s.id === PA.saisonId)) PA.saisonId = saisonParDefaut(PA.saisons);
+  }
+  $('pa-msg').textContent = '';
+  paRendre();
+}
+async function paChargerSaison(){
+  PA.suivi = []; PA.echeances = []; PA.parts = []; PA.echBrouillon = [];
+  if(!PA.saisonId) return;
+  const [su, ec, pj] = await Promise.all([
+    sb.rpc('suivi_paiements', { p_saison: PA.saisonId }),
+    sb.from('echeances').select('id,date_echeance,montant').eq('saison_id', PA.saisonId).order('date_echeance'),
+    paRequeteParts()
+  ]);
+  const err = su.error || ec.error || pj.error;
+  if(err) say('pa-msg', 'Erreur : ' + err.message, false);
+  PA.suivi = su.data || [];
+  PA.echeances = ec.data || [];
+  PA.echBrouillon = PA.echeances.map(e => ({ id: e.id, date: e.date_echeance, montant: Number(e.montant) }));
+  PA.parts = paLireParts(pj.data);
+  await paHorsSaison();
+}
+// Matchs proches de la saison mais hors des dates de toutes les saisons, avec des remplaçants confirmés :
+// personne ne les paie. Avis au capitaine (Suivi, onglet Remplaçants) pour qu'il ajuste les dates.
+const ymdLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+async function paHorsSaison(){
+  PA.horsSaison = [];
+  const s = paSaison(); if(!s || !Array.isArray(seances) || !seances.length) return;
+  const jourDe = se => se.debut ? ymdLocal(new Date(se.debut)) : String(se.date_seance || '').slice(0, 10);
+  const decale = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymdLocal(x); };
+  const debut = decale(s.date_debut, -31), fin = decale(s.date_fin, 31);
+  const couvert = j => PA.saisons.some(x => j >= x.date_debut && j <= x.date_fin);
+  const cand = seances.map(se => ({ se, jour: jourDe(se) })).filter(x => x.jour && x.jour >= debut && x.jour <= fin && !couvert(x.jour));
+  if(!cand.length) return;
+  const ids = cand.map(x => x.se.id);
+  const { data, error } = await sb.from('presences').select('seance_id,player_id,place').in('seance_id', ids).eq('place', 'confirme');
+  if(error) return;
+  PA.horsSaison = cand.map(x => ({ jour: x.jour, nom: x.se.nom,
+    joueurs: (data || []).filter(r => r.seance_id === x.se.id && r.place === 'confirme')
+      .map(r => pById(r.player_id)).filter(p => p && statutOf(p) === 'Remplaçant').map(p => p.name) }))
+    .filter(x => x.joueurs.length).sort((a, b) => a.jour < b.jour ? -1 : 1);
+}
+const paRequeteParts = () => sb.from('saison_joueurs').select('player_id,part,date_arrivee,date_depart,depart_mode,remplace').eq('saison_id', PA.saisonId);
+const paLireParts = rows => (rows || []).map(r => ({ id: r.player_id, part: Number(r.part), arrivee: r.date_arrivee, depart: r.date_depart, mode: r.depart_mode, remplace: r.remplace }));
+// Arrivée, départ ou remplacement d'un joueur, en une ligne
+function paInfoJoueur(p){
+  if(!p) return '';
+  const t = [];
+  if(p.remplace) t.push(`Remplace ${nomJoueurPa(p.remplace)} depuis le ${fmtJour(p.arrivee)}`);
+  else if(p.arrivee) t.push(`Depuis le ${fmtJour(p.arrivee)}`);
+  if(p.depart){
+    const b = PA.parts.find(x => x.remplace === p.id);
+    t.push(`Départ le ${fmtJour(p.depart)} : ` + (b ? `part reprise par ${nomJoueurPa(b.id)}` : p.mode === 'ligue' ? 'perte absorbée par la ligue' : 'part répartie entre les autres'));
+  }
+  return t.join(' · ');
+}
+function nomJoueurPa(id){
+  const p = pById(id); if(p) return p.name;
+  const r = PA.suivi.find(x => x.player_id === id);
+  return r ? r.name : '?';
+}
+function paRendre(){
+  if(!PA) return;
+  const admin = isAdmin();
+  $('pa-vues').classList.toggle('hidden', !admin);
+  $('pa-vue-suivi').classList.toggle('on', PA.vue === 'suivi');
+  $('pa-vue-reglages').classList.toggle('on', PA.vue === 'reglages');
+  const reglages = admin && PA.vue === 'reglages', aucune = !PA.saisons.length;
+  $('pa-saison-box').classList.toggle('hidden', !reglages && (admin ? aucune : PA.saisons.length < 2));
+  $('pa-saison').classList.toggle('hidden', aucune);
+  $('pa-saison-vide').classList.toggle('hidden', !(reglages && aucune));
+  $('pa-saison-admin').classList.toggle('hidden', !reglages);
+  if(reglages && aucune){ // première saison : formulaire ouvert d'office, sans « Annuler »
+    $('pa-nouvelle').classList.remove('hidden'); $('pa-btn-nouvelle').classList.add('hidden');
+  }
+  $('pa-n-annuler').classList.toggle('hidden', aucune);
+  // Une seule saison par ligue pour l'instant : « Nouvelle saison » grisé (refusé aussi par la base)
+  $('pa-btn-nouvelle').disabled = !aucune;
+  $('pa-nouvelle-note').classList.toggle('hidden', aucune);
+  $('pa-saison').innerHTML = PA.saisons.map(s => `<option value="${s.id}"${s.id === PA.saisonId ? ' selected' : ''}>${esc(s.nom)}${admin && !s.publiee ? ' (brouillon)' : ''}</option>`).join('');
+  if(!admin) return rendrePaiementsJoueur();
+  if(PA.vue === 'reglages') rendreReglages(); else rendreSuivi();
+}
+window.paVue = async v => {
+  if(!PA || !paQuitterOk()) return;
+  // Suivi : données relues (montants changés dans Réglages ; brouillon non enregistré abandonné)
+  if(v === 'suivi' && PA.vue === 'reglages' && isAdmin() && PA.saisonId) await paChargerSaison();
+  PA.vue = v; PA.ouvert = null; PA.rappel = null; PA.pjOuvert = null; PA.toutOuvert = false;
+  paRendre();
+};
+window.paFiltreRetard = () => { PA.filtreRetard = !PA.filtreRetard; PA.ouvert = null; PA.rappel = null; rendreSuivi(); };
+window.paOnglet = o => { PA.onglet = o; PA.ouvert = null; PA.rappel = null; PA.toutOuvert = false; rendreSuivi(); };
+window.paChoisirSaison = async id => {
+  if(!paQuitterOk()){ $('pa-saison').value = PA.saisonId; return; }
+  PA.saisonId = id; PA.ouvert = null; PA.rappel = null; PA.pjOuvert = null;
+  if(isAdmin()) await paChargerSaison();
+  paRendre();
+};
+function pastilleHTML(st){ return `<span class="pa-pastille ${st}">${STATUTS[st]}</span>`; }
+// Une ligne : titre, détail (date, reçu), montant et pastille
+function paLigneHTML(titre, r){
+  const st = statutPaiement(r.du, r.recu, r.date_due);
+  const j = joursAvant(r.date_due);
+  const detail = st === 'rembourser' ? `Payé le ${fmtJour(r.recu_le)}, n’est plus dû : le capitaine te le remboursera`
+    : st === 'paye' ? `Reçu le ${fmtJour(r.recu_le)}`
+    : Number(r.recu) > 0 ? `Reçu ${argent(r.recu)} sur ${argent(r.du)} · dû le ${fmtJour(r.date_due)}`
+    : st === 'retard' ? `Dû le ${fmtJour(r.date_due)}`
+    : j === 0 ? 'Dû aujourd’hui' : st === 'bientot' ? `Dû dans ${j} jour${j > 1 ? 's' : ''}` : `Dû le ${fmtJour(r.date_due)}`;
+  return `<div class="pa-ligne"><div class="pa-l-info"><b>${esc(titre)}</b><span class="muted">${esc(detail)}</span></div>
+    <span class="pa-l-mt">${argent(st === 'rembourser' ? r.recu : r.du)}</span>${pastilleHTML(st)}</div>`;
+}
+function rendrePaiementsJoueur(){
+  const rows = PA.mes.filter(r => r.saison_id === PA.saisonId);
+  if(!rows.length){ $('pa-contenu').innerHTML = '<div class="card muted">Aucun paiement pour l’instant.</div>'; return; }
+  const s = paSaison();
+  // Payé : seulement ce qui couvre un montant dû ; le surplus (plus dû) est à rembourser
+  const du = somme(rows, r => r.du), recu = somme(rows, r => Math.min(Number(r.recu || 0), Number(r.du)));
+  const aRembourser = somme(rows, r => Math.max(0, Number(r.recu || 0) - Number(r.du)));
+  const pct = du > 0 ? Math.min(100, Math.round(recu / du * 100)) : 100;
+  const reg = rows.filter(r => r.genre === 'regulier'), rem = rows.filter(r => r.genre === 'remplacant');
+  let h = `<div class="card"><h3>${esc(s ? s.nom : '')}</h3>
+    <div class="pa-resume"><b>Payé ${argent(recu)}</b> sur ${argent(du)}</div>
+    <div class="pres-bar"><span style="width:${pct}%"></span></div>
+    <div class="muted">Reste à payer : ${argent(Math.max(0, du - recu))}</div>
+    ${aRembourser > 0.005 ? `<div class="muted">À te rembourser par le capitaine : ${argent(aRembourser)}</div>` : ''}</div>`;
+  if(reg.length) h += `<div class="card"><h3>Échéances</h3>${reg.map((r, i) => paLigneHTML(`Paiement ${i + 1}`, r)).join('')}</div>`;
+  if(rem.length) h += `<div class="card"><h3>Matchs comme remplaçant</h3>${rem.map(r => paLigneHTML(`${r.seance_nom || 'Match'} · ${fmtJour(r.date_due)}`, r)).join('')}</div>`;
+  $('pa-contenu').innerHTML = h;
+}
+
+/* Capitaine : suivi */
+function rendreSuivi(){
+  const box = $('pa-contenu');
+  const s = paSaison();
+  if(!s){
+    box.innerHTML = `<div class="card"><p class="muted" style="margin-top:0">Aucune saison pour l’instant.</p><button class="btn" style="width:100%" onclick="paVue('reglages')">Créer une saison</button></div>`;
+    return;
+  }
+  const auj = aujourdhui();
+  const rem = PA.onglet === 'rem';
+  const liste = PA.suivi.filter(r => r.genre === (rem ? 'remplacant' : 'regulier'));
+  let h = s.publiee ? '' : `<div class="card pa-note">Brouillon : les joueurs ne voient pas encore cette saison. Publie-la dans Réglages.</div>`;
+  if(PA.flash){ h += `<div class="pa-flash" role="status">${esc(PA.flash)}</div>`; PA.flash = ''; }
+  const nv = paRegHorsSaison();
+  if(nv.length) h += `<div class="pa-nouveaux">${paAvisNouveaux(nv, '')}<button class="mini" onclick="paVue('reglages')">Réglages</button></div>`;
+  h += `<div class="row pa-vues"><button class="seg${rem ? '' : ' on'}" onclick="paOnglet('reg')">Réguliers</button><button class="seg${rem ? ' on' : ''}" onclick="paOnglet('rem')">Remplaçants</button></div>`;
+  const du = somme(liste, r => r.du), recu = somme(liste, r => r.recu);
+  const alertes = liste.filter(r => enAlerte(r, auj));
+  const nbRetard = alertes.filter(r => joursAvant(r.date_due, auj) < 0).length, nbBientot = alertes.length - nbRetard;
+  if(PA.horsSaison.length){
+    const un = PA.horsSaison.length === 1;
+    const lignes = PA.horsSaison.map(x => `<li><b>${esc(x.nom || 'Match')}</b> <span class="muted">· ${fmtJour(x.jour)}</span><br>${x.joueurs.map(esc).join(', ')}</li>`).join('');
+    h += `<div class="pa-nouveaux"><div class="pa-hors">
+      <div>${un ? 'Ce match est' : `Ces ${PA.horsSaison.length} matchs sont`} hors des dates de la saison (du ${fmtJour(s.date_debut)} au ${fmtJour(s.date_fin)}). ${un ? 'Ses remplaçants confirmés ne paient' : 'Leurs remplaçants confirmés ne paient'} rien :</div>
+      <ul>${lignes}</ul>
+      <div>Pour les facturer, change les dates de la saison dans Réglages.</div></div>
+      <button class="mini" onclick="paVue('reglages')">Réglages</button></div>`;
+  }
+  if(rem){
+    h += `<div class="card"><div class="muted">Surplus remplaçants</div><div class="pa-compteur">${argent(recu)} reçus</div>
+      <div class="muted">À recevoir : ${argent(Math.max(0, du - recu))} · Prix par match : ${argent(s.prix_remplacant)}</div></div>`;
+  } else {
+    const pct = du > 0 ? Math.min(100, Math.round(recu / du * 100)) : 0;
+    const parEch = PA.echeances.map(e => {
+      const l = liste.filter(r => r.echeance_id === e.id);
+      return `<div class="pa-tot"><span>${fmtJour(e.date_echeance)}</span><span>${argent(somme(l, r => r.recu))} / ${argent(somme(l, r => r.du))}</span></div>`;
+    }).join('');
+    h += `<div class="card"><div class="pa-resume"><b>Reçu ${argent(recu)}</b> sur ${argent(du)}</div>
+      <div class="pres-bar"><span style="width:${pct}%"></span></div>${parEch}</div>`;
+  }
+  // Montants dus jusqu'à aujourd'hui et pas encore reçus en entier (p. ex. saison créée après coup)
+  const passes = paMontantsPasses(liste, auj);
+  if(passes.length){
+    const quoi = rem ? 'les matchs passés comme payés' : 'les échéances passées comme payées';
+    h += PA.toutOuvert ? `<div class="pa-edit pa-tout"><b>Marquer ${quoi}</b>
+      <p class="muted">${passes.length} montant${passes.length > 1 ? 's' : ''} ${passes.length > 1 ? 'dus' : 'dû'} jusqu’à aujourd’hui, pour ${argent(somme(passes, resteDu))} au total, ${passes.length > 1 ? 'seront inscrits' : 'sera inscrit'} comme reçu${passes.length > 1 ? 's' : ''} en entier. Utile pour une saison créée après coup, quand ces montants ont déjà été payés.</p>
+      <label for="pa-tout-date">Reçu le</label><input id="pa-tout-date" type="date" value="${auj}">
+      <div class="actions"><button class="btn btn-vert" onclick="paToutConfirmer()">Marquer comme payés</button><button class="small ghost" onclick="paToutOuvrir(false)">Annuler</button></div>
+      <div id="pa-tout-msg" class="msg"></div></div>`
+      : `<div class="pa-filtre"><button class="mini" onclick="paToutOuvrir(true)">Marquer ${quoi} (${passes.length})</button></div>`;
+  }
+  if(alertes.length){
+    const t = [nbRetard ? `${nbRetard} en retard` : '', nbBientot ? `${nbBientot} d${nbBientot > 1 ? 'us' : 'û'} d’ici 2 semaines` : ''].filter(Boolean).join(', ');
+    h += `<div class="pa-alerte-ligne${nbRetard ? ' grave' : ''}">${t}</div>`;
+  }
+  if(!liste.length){
+    h += `<div class="card muted">${rem ? (Number(s.prix_remplacant) > 0 ? `Aucun remplaçant confirmé à un match de cette saison (du ${fmtJour(s.date_debut)} au ${fmtJour(s.date_fin)}).` : 'Le prix par match des remplaçants n’est pas encore fixé (Réglages).') : 'Aucun joueur ou aucune échéance dans cette saison (Réglages).'}</div>`;
+    box.innerHTML = h; return;
+  }
+  // Ordre : joueurs en retard, puis dus d'ici 2 semaines, puis les autres (alphabétique dans chaque groupe)
+  const groupes = new Map();
+  liste.forEach(r => { if(!groupes.has(r.player_id)) groupes.set(r.player_id, []); groupes.get(r.player_id).push(r); });
+  const rang = items => items.some(r => enAlerte(r, auj) && joursAvant(r.date_due, auj) < 0) ? 0 : items.some(r => enAlerte(r, auj)) ? 1 : 2;
+  let ordre = [...groupes.entries()].map(([pid, items]) => ({ pid, items, rang: rang(items) }))
+    .sort((a, b) => (a.rang - b.rang) || String(a.items[0].name).localeCompare(String(b.items[0].name), 'fr'));
+  const nbJoueursRetard = ordre.filter(g => g.rang === 0).length;
+  h += `<div class="pa-filtre"><button class="mini${PA.filtreRetard ? ' on' : ''}" onclick="paFiltreRetard()" aria-pressed="${!!PA.filtreRetard}">En retard seulement${nbJoueursRetard ? ` (${nbJoueursRetard})` : ''}</button></div>`;
+  if(PA.filtreRetard){
+    ordre = ordre.filter(g => g.rang === 0);
+    if(!ordre.length) h += `<div class="card muted">Aucun paiement en retard.</div>`;
+  }
+  ordre.forEach(({ pid, items }) => {
+    const dJ = somme(items, r => r.du), rJ = somme(items, r => r.recu);
+    const aRappeler = items.filter(r => enAlerte(r, auj));
+    const info = rem ? '' : paInfoJoueur(PA.parts.find(x => x.id === pid));
+    h += `<div class="card pa-joueur"><div class="pa-j-h"><span class="pa-j-nom">${esc(items[0].name)}</span>
+      <span class="muted">${argent(rJ)} / ${argent(dJ)}</span>
+      ${aRappeler.length ? `<button class="mini" onclick="paRappel('${pid}')">Rappel</button>` : ''}</div>
+      ${info ? `<div class="muted pa-j-info">${esc(info)}</div>` : ''}
+      <div class="pa-chips">${items.map(r => {
+        const cle = r.echeance_id || r.seance_id;
+        const st = statutPaiement(r.du, r.recu, r.date_due, auj);
+        const titre = rem ? `${r.seance_nom ? esc(r.seance_nom) + ' · ' : ''}${fmtJour(r.date_due)}` : fmtJour(r.date_due);
+        const sel = PA.ouvert && PA.ouvert.pid === pid && PA.ouvert.cle === cle;
+        const etat = Number(r.recu) > 0 && st !== 'paye' && st !== 'rembourser' ? 'Reçu ' + argent(r.recu) : STATUTS[st];
+        return `<button class="pa-chip ${st}${sel ? ' sel' : ''}" onclick="paOuvrir('${pid}','${cle}')"><span>${titre}</span><span><b>${argent(st === 'rembourser' ? r.recu : r.du)}</b> · <span class="pa-chip-st">${etat}</span></span></button>`;
+      }).join('')}</div>
+      ${PA.ouvert && PA.ouvert.pid === pid ? paEditeurHTML(items.find(r => (r.echeance_id || r.seance_id) === PA.ouvert.cle)) : ''}
+      ${PA.rappel === pid ? paRappelHTML(pid, aRappeler) : ''}</div>`;
+  });
+  box.innerHTML = h;
+}
+function paEditeurHTML(r){
+  if(!r) return '';
+  const titre = r.genre === 'remplacant' ? `Match ${r.seance_nom ? r.seance_nom + ' ' : ''}du ${fmtJour(r.date_due)}` : `Échéance du ${fmtJour(r.date_due)}`;
+  return `<div class="pa-edit"><div class="muted">${esc(titre)} · dû ${argent(r.du)}</div>
+    ${Number(r.du) <= 0 && r.paiement_id ? '<p class="pa-note-remb">Ce montant n’est plus dû (départ du joueur ou changement de la saison). Rembourse-le, puis annule le paiement.</p>' : ''}
+    <div class="grid2"><div><label for="pa-e-mt">Montant reçu ($)</label><input id="pa-e-mt" type="number" inputmode="decimal" min="0.01" step="0.01" value="${Number(r.recu || r.du).toFixed(2)}"></div>
+    <div><label for="pa-e-date">Reçu le</label><input id="pa-e-date" type="date" value="${r.recu_le || aujourdhui()}"></div></div>
+    <div class="actions pa-e-btns"><button class="btn btn-vert" onclick="paConfirmer()">${r.paiement_id ? 'Enregistrer' : 'Confirmer la réception'}</button>
+    ${r.paiement_id ? `<button class="btn btn-del" onclick="paAnnuler('${r.paiement_id}')">Annuler le paiement</button>` : ''}
+    <button class="btn ghost" onclick="paFermer()">Fermer</button></div>
+    <div id="pa-e-msg" class="msg"></div></div>`;
+}
+function paRappelHTML(pid, items){
+  const nom = nomJoueurPa(pid);
+  const texte = texteRappel(nom, items, currentLeague.name, lienPaiements());
+  const p = pById(pid);
+  const courriel = p && p.contacts && p.contacts.courriel;
+  const mailto = courriel ? `mailto:${courriel}?subject=${encodeURIComponent('Rappel de paiement : ' + currentLeague.name)}&body=${encodeURIComponent(texte)}` : '';
+  return `<div class="pa-edit pa-rappel"><div class="muted">Rappel pour ${esc(nom)}</div>
+    <textarea id="pa-r-texte" readonly rows="7">${esc(texte)}</textarea>
+    <div class="actions">${courriel ? `<a class="btn pa-lien" href="${esc(mailto)}">Ouvrir le courriel</a>` : ''}
+    <button class="small${courriel ? ' ghost' : ' btn'}" onclick="paCopierRappel()">Copier le message</button>
+    <button class="small ghost" onclick="paRappel(null)">Fermer</button></div>
+    ${courriel ? '' : '<div class="muted" style="margin-top:6px">Pas de courriel dans sa fiche : copie le message pour Messenger ou un texto.</div>'}
+    <div id="pa-r-msg" class="msg"></div></div>`;
+}
+window.paOuvrir = (pid, cle) => {
+  PA.ouvert = (PA.ouvert && PA.ouvert.pid === pid && PA.ouvert.cle === cle) ? null : { pid, cle };
+  PA.rappel = null; rendreSuivi();
+};
+window.paFermer = () => { PA.ouvert = null; rendreSuivi(); };
+window.paRappel = pid => { PA.rappel = PA.rappel === pid ? null : pid; PA.ouvert = null; rendreSuivi(); };
+window.paCopierRappel = async () => {
+  const t = $('pa-r-texte');
+  try{ await navigator.clipboard.writeText(t.value); say('pa-r-msg', 'Message copié.', true); }
+  catch(e){ t.select(); say('pa-r-msg', 'Copie automatique impossible : le texte est sélectionné, copie-le à la main.', false); }
+};
+// Montants de l'onglet affiché, dus jusqu'à aujourd'hui et pas encore reçus en entier
+function paMontantsPasses(liste, auj = aujourdhui()){ return liste.filter(r => resteDu(r) > 0.005 && String(r.date_due) <= auj); }
+window.paToutOuvrir = o => { PA.toutOuvert = o; PA.ouvert = null; PA.rappel = null; rendreSuivi(); };
+// Double confirmation : le panneau (résumé), puis une dernière question
+window.paToutConfirmer = async () => {
+  if(!isAdmin()) return;
+  const rem = PA.onglet === 'rem';
+  const passes = paMontantsPasses(PA.suivi.filter(r => r.genre === (rem ? 'remplacant' : 'regulier')));
+  const date = $('pa-tout-date').value;
+  if(!date) return say('pa-tout-msg', 'Entre la date de réception.', false);
+  if(!passes.length) return paToutOuvrir(false);
+  if(!confirm(`Dernière vérification : marquer ${passes.length} montant${passes.length > 1 ? 's' : ''} (${argent(somme(passes, resteDu))}) comme reçu${passes.length > 1 ? 's' : ''} le ${fmtJour(date)} ?\n\nPour revenir en arrière, il faudra annuler chaque paiement un par un.`)) return;
+  const nouveaux = passes.filter(r => !r.paiement_id).map(r => ({ saison_id: PA.saisonId, player_id: r.player_id,
+    echeance_id: r.echeance_id || null, seance_id: r.seance_id || null, montant_recu: Number(r.du), recu_le: date }));
+  if(nouveaux.length){
+    const { error } = await sb.from('paiements').insert(nouveaux);
+    if(error) return say('pa-tout-msg', 'Erreur : ' + error.message, false);
+  }
+  // Paiements partiels : complétés au montant dû
+  for(const r of passes.filter(r => r.paiement_id)){
+    const { error } = await sb.from('paiements').update({ montant_recu: Number(r.du), recu_le: date }).eq('id', r.paiement_id);
+    if(error) return say('pa-tout-msg', 'Erreur : ' + error.message, false);
+  }
+  PA.toutOuvert = false;
+  await paRecharger();
+  PA.flash = `${passes.length} montant${passes.length > 1 ? 's' : ''} marqué${passes.length > 1 ? 's' : ''} comme payé${passes.length > 1 ? 's' : ''}.`;
+  rendreSuivi();
+};
+async function paRecharger(){ await paChargerSaison(); rendreSuivi(); paAlertes(); }
+window.paConfirmer = async () => {
+  if(!isAdmin() || !PA.ouvert) return;
+  const r = PA.suivi.find(x => x.player_id === PA.ouvert.pid && (x.echeance_id || x.seance_id) === PA.ouvert.cle);
+  if(!r) return;
+  const mt = Math.round(Number($('pa-e-mt').value) * 100) / 100, date = $('pa-e-date').value;
+  if(!(mt > 0)) return say('pa-e-msg', 'Entre le montant reçu.', false);
+  if(!date) return say('pa-e-msg', 'Entre la date de réception.', false);
+  const { error } = r.paiement_id
+    ? await sb.from('paiements').update({ montant_recu: mt, recu_le: date }).eq('id', r.paiement_id)
+    : await sb.from('paiements').insert({ saison_id: PA.saisonId, player_id: r.player_id, echeance_id: r.echeance_id || null, seance_id: r.seance_id || null, montant_recu: mt, recu_le: date });
+  if(error) return say('pa-e-msg', 'Erreur : ' + error.message, false);
+  PA.ouvert = null;
+  await paRecharger();
+};
+window.paAnnuler = async id => {
+  if(!confirm('Annuler ce paiement ? Il redeviendra « à payer ».')) return;
+  const { error } = await sb.from('paiements').delete().eq('id', id);
+  if(error) return say('pa-e-msg', 'Erreur : ' + error.message, false);
+  PA.ouvert = null;
+  await paRecharger();
+};
+
+/* Capitaine : réglages */
+function rendreReglages(){
+  const s = paSaison();
+  if(!s){ $('pa-contenu').innerHTML = ''; return; }
+  const totalFixe = Number(s.total) > 0;
+  const h = `<div class="card"><h3>Réglages de la saison ${s.publiee ? '<span class="pill pa-pub">Publiée</span>' : '<span class="pill">Brouillon</span>'}</h3>
+    <label for="pa-s-nom">Nom</label><input id="pa-s-nom" value="${esc(s.nom)}" maxlength="60" oninput="paMarquer()">
+    <div class="grid2"><div><label for="pa-s-debut">Début</label><input id="pa-s-debut" type="date" value="${s.date_debut}" oninput="paMarquer()"></div>
+    <div><label for="pa-s-fin">Fin</label><input id="pa-s-fin" type="date" value="${s.date_fin}" oninput="paMarquer()"></div></div>
+    <label for="pa-s-total">Total de la saison ($)</label>
+    <div class="pa-total"><input id="pa-s-total" type="number" inputmode="decimal" min="0" step="0.01" value="${totalFixe ? Number(s.total).toFixed(2) : ''}"${totalFixe ? ' disabled' : ''} oninput="paMajCalculs()">
+    ${totalFixe ? '<button class="small ghost" onclick="paChangerTotal(true)">Changer</button>' : ''}</div>
+    <div id="pa-total-box" class="pa-edit hidden">
+      <p class="muted" style="margin-top:0">Le montant de chaque joueur sera recalculé. Pour éviter une erreur, entre le nouveau total deux fois.</p>
+      <label for="pa-t1">Nouveau total ($)</label><input id="pa-t1" type="number" inputmode="decimal" min="0" step="0.01">
+      <label for="pa-t2">Retape le nouveau total</label><input id="pa-t2" type="number" inputmode="decimal" min="0" step="0.01">
+      <div class="actions"><button class="btn" onclick="paValiderTotal()">Valider</button><button class="small ghost" onclick="paChangerTotal(false)">Annuler</button></div>
+      <div id="pa-t-msg" class="msg"></div>
+    </div>
+    <label for="pa-s-prix">Prix par match pour un remplaçant ($)</label>
+    <input id="pa-s-prix" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(s.prix_remplacant) > 0 ? Number(s.prix_remplacant).toFixed(2) : ''}" oninput="paMarquer()">
+    <div class="muted seance-aide">Facturé automatiquement à chaque remplaçant confirmé à un match de la saison. Rien à ajouter : il apparaît dans Suivi, onglet Remplaçants.</div>
+    </div>
+    <div class="card"><h3>Échéances</h3>
+    <p class="muted" style="margin-top:0">Montant à recevoir de toute la ligue à chaque date. Chaque joueur en paie sa part.</p>
+    <div id="pa-ech-liste"></div>
+    <div class="pa-ech-btns"><button class="btn ghost" onclick="paAjouterEch()">+ Ajouter une échéance</button><button class="btn ghost" onclick="paRepartirEch()">Répartir également</button></div>
+    <div id="pa-ech-somme" class="pa-somme"></div></div>
+    <div class="card"><h3>Joueurs de la saison <span class="muted" id="pa-pj-nb">(${PA.parts.length})</span></h3>
+    <p class="muted" style="margin-top:0">Part de 100 % = un joueur complet. Un gardien à 50 % paie la moitié ; le total de la saison reste le même et les autres parts s’ajustent. Un joueur qui quitte ou arrive en cours de saison : touche ✎ pour inscrire la date. Les remplaçants n’y sont pas : ils paient chaque match où ils sont confirmés, au prix fixé plus haut.</p>
+    <div id="pa-nouveaux"></div>
+    <div id="pa-pj-liste"></div>
+    <div id="pa-pj-ligue" class="pa-pj-ligue hidden"></div>
+    <div class="pa-ajout"><select id="pa-ajout" aria-label="Joueur à ajouter"></select><button class="small" onclick="paAjouterJoueur()">Ajouter</button></div>
+    <div id="pa-pj-msg" class="msg"></div></div>
+    <div id="pa-modifie" class="pa-modifie hidden" role="status">Modifications non enregistrées</div>
+    <button class="btn" id="pa-btn-enr" style="width:100%;margin-bottom:4px" onclick="paEnregistrer()">Enregistrer la saison</button>
+    <div class="muted pa-aide">Enregistre toute la page : réglages, échéances et joueurs. ${s.publiee
+      ? 'La saison est publiée : les joueurs verront les changements dès l’enregistrement.'
+      : 'La saison reste un brouillon : les joueurs ne voient rien tant qu’elle n’est pas publiée.'}</div>
+    <div id="pa-s-msg" class="msg" style="margin-bottom:12px"></div>
+    <div class="card"><h3>Publication</h3>
+    <p class="muted" style="margin-top:0">${s.publiee
+      ? 'Publiée : chaque joueur voit ses montants et reçoit une alerte 2 semaines avant chaque échéance. « Retirer la publication » cache de nouveau la saison aux joueurs.'
+      : 'Brouillon : les joueurs ne voient rien. « Publier la saison » enregistre aussi toute la page, puis chaque joueur voit ses montants et reçoit une alerte 2 semaines avant chaque échéance. Possible quand la somme des échéances égale le total.'}</p>
+    <div class="actions">${s.publiee
+      ? '<button class="small ghost" onclick="paPublier(false)">Retirer la publication</button>'
+      : '<button class="btn btn-vert" id="pa-btn-pub" onclick="paPublier(true)">Publier la saison</button><button class="small btn-del" onclick="paSupprimerBrouillon()">Supprimer le brouillon</button>'}</div>
+    <div id="pa-p-msg" class="msg"></div></div>`;
+  $('pa-contenu').innerHTML = h;
+  paRendreEcheances(); paRendreParts();
+  PA.refReglages = paEtatReglages(); // état enregistré : référence pour « Modifications non enregistrées »
+  paMajCalculs();
+}
+// Brouillon des Réglages : tout ce que « Enregistrer la saison » envoie, pour savoir s'il a changé
+function paEtatReglages(){
+  if(!$('pa-s-nom')) return '';
+  return JSON.stringify({ n: $('pa-s-nom').value.trim(), d: $('pa-s-debut').value, f: $('pa-s-fin').value, t: paTotalSaisi(),
+    p: Math.round(Number($('pa-s-prix').value || 0) * 100),
+    e: PA.echBrouillon.map(e => [e.id || '', e.date || '', Math.round(Number(e.montant || 0) * 100)]),
+    j: [...PA.parts].sort((a, b) => a.id < b.id ? -1 : 1).map(p => [p.id, p.part, p.arrivee || '', p.depart || '', p.depart ? p.mode : '', p.remplace || '']) });
+}
+function paModifie(){ return !!(PA && PA.vue === 'reglages' && PA.refReglages && $('pa-s-nom') && paEtatReglages() !== PA.refReglages); }
+function paQuitterOk(){ return !paModifie() || confirm('Des modifications de la saison ne sont pas enregistrées. Les abandonner ?'); }
+window.paMarquer = () => {
+  const m = paModifie();
+  if($('pa-modifie')) $('pa-modifie').classList.toggle('hidden', !m);
+  if($('pa-btn-enr')) $('pa-btn-enr').classList.toggle('attente', m);
+};
+addEventListener('beforeunload', e => { if(paModifie()){ e.preventDefault(); e.returnValue = ''; } });
+function paRendreEcheances(){
+  $('pa-ech-liste').innerHTML = PA.echBrouillon.length ? PA.echBrouillon.map((e, i) => `<div class="pa-ech">
+      <input type="date" value="${e.date || ''}" aria-label="Date de l’échéance ${i + 1}" oninput="paEch(${i},'date',this.value)">
+      <input type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Montant" value="${e.montant ? Number(e.montant).toFixed(2) : ''}" aria-label="Montant de l’échéance ${i + 1}" oninput="paEch(${i},'montant',this.value)">
+      <button class="mini rouge" onclick="paRetirerEch(${i})" aria-label="Retirer l’échéance ${i + 1}">×</button></div>`).join('')
+    : '<div class="muted" style="margin-bottom:8px">Aucune échéance.</div>';
+}
+// Réguliers de la ligue absents de la saison (p. ex. arrivés après sa création) : avis au capitaine.
+// Rien pour une saison terminée.
+function paRegHorsSaison(){
+  const s = paSaison(); if(!s || s.date_fin < aujourdhui()) return [];
+  const dedans = new Set(PA.parts.map(p => p.id));
+  return S.players.filter(p => statutOf(p) === 'Régulier' && !dedans.has(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+function paAvisNouveaux(nv, suite){
+  const un = nv.length === 1;
+  return `<span>${un ? 'Un régulier de la ligue n’est pas dans cette saison' : nv.length + ' réguliers de la ligue ne sont pas dans cette saison'} : <b>${nv.map(p => esc(p.name)).join(', ')}</b>. ${un ? 'Il ne paie' : 'Ils ne paient'} rien tant qu’${un ? 'il n’est pas ajouté' : 'ils ne sont pas ajoutés'}. ${suite}</span>`;
+}
+// Joueurs de la ligue qui ne sont pas dans la saison (pour Ajouter et pour un remplacement)
+// Seulement les réguliers : un remplaçant ne fait pas partie de la saison, il paie chaque match où il est confirmé
+function paJoueursHorsSaison(){
+  const dedans = new Set(PA.parts.map(p => p.id));
+  return S.players.filter(p => statutOf(p) === 'Régulier' && !dedans.has(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+const paOptionsJoueurs = (liste, vide) => `<option value="">${vide}</option>` + liste.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+function paRendreParts(){
+  // Ordre alphabétique, chaque remplaçant juste sous le joueur qu'il remplace
+  const tri = (a, b) => nomJoueurPa(a.id).localeCompare(nomJoueurPa(b.id), 'fr');
+  const liste = [];
+  PA.parts.filter(p => !p.remplace).sort(tri).forEach(a => {
+    liste.push(a);
+    const b = PA.parts.find(x => x.remplace === a.id); if(b) liste.push(b);
+  });
+  const choix = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+  $('pa-pj-liste').innerHTML = liste.length ? liste.map(p => {
+    const nom = esc(nomJoueurPa(p.id));
+    const opts = choix.includes(p.part) ? choix : [...choix, p.part].sort((a, b) => a - b);
+    const info = paInfoJoueur(p), ouvert = PA.pjOuvert === p.id;
+    const part = p.remplace
+      ? `<span class="pa-pj-part muted" title="Part du joueur remplacé">${Math.round(((PA.parts.find(x => x.id === p.remplace) || p).part) * 100)} %</span>`
+      : `<select aria-label="Part de ${nom}" onchange="paPart('${p.id}', this.value)">${opts.map(v => `<option value="${v}"${v === p.part ? ' selected' : ''}>${Math.round(v * 100)} %</option>`).join('')}</select>`;
+    return `<div class="pa-pj${p.depart ? ' parti' : ''}${p.remplace ? ' remp' : ''}"><span class="pa-pj-nom">${nom}${info ? `<small class="muted pa-pj-info">${esc(info)}</small>` : ''}</span>
+      ${part}
+      <span class="pa-pj-mt" data-mt="${p.id}"></span>
+      <button class="mini${ouvert ? ' on' : ''}" onclick="paModifierJoueur('${p.id}')" aria-expanded="${ouvert}" aria-label="Arrivée, départ ou retrait de ${nom}">✎</button></div>
+      ${ouvert ? paJoueurEditHTML(p) : ''}`;
+  }).join('') : '<div class="muted">Aucun joueur dans cette saison.</div>';
+  const nv = paRegHorsSaison();
+  $('pa-nouveaux').innerHTML = nv.length ? `<div class="pa-nouveaux">${paAvisNouveaux(nv, `Ajoute-${nv.length === 1 ? 'le' : 'les'} (paiements à partir d’aujourd’hui) ou, s’il remplace un joueur parti, touche ✎ sur le joueur parti.`)}
+    <button class="mini" onclick="paAjouterNouveaux()">Ajouter</button></div>` : '';
+  const autres = paJoueursHorsSaison();
+  $('pa-ajout').innerHTML = autres.length ? paOptionsJoueurs(autres, 'Ajouter un régulier de la ligue…') : '<option value="">Tous les réguliers de la ligue y sont</option>';
+  if($('pa-pj-nb')) $('pa-pj-nb').textContent = `(${PA.parts.length})`;
+}
+// Fiche d'un joueur dans la saison : arrivée, départ (et ce qui arrive à sa part), retrait
+function paJoueurEditHTML(p){
+  const b = PA.parts.find(x => x.remplace === p.id);
+  const mode = b ? 'remplace' : (p.mode || 'repartir');
+  const radio = (v, titre, aide) => `<label class="pa-radio"><input type="radio" name="pa-j-mode" value="${v}"${mode === v ? ' checked' : ''}${b ? ' disabled' : ''} onchange="paDepartChange()">
+    <span><b>${titre}</b><span class="muted">${aide}</span></span></label>`;
+  const libres = paJoueursHorsSaison();
+  return `<div class="pa-edit pa-pj-edit">
+    ${p.remplace ? `<p class="muted" style="margin-top:0">Remplace ${esc(nomJoueurPa(p.remplace))} : paie sa part à partir de la date d’arrivée.</p>` : ''}
+    <div class="grid2 pa-dates"><div><label for="pa-j-arr">${p.remplace ? 'Reprend la part le' : 'Arrivée (facultatif)'}</label><input id="pa-j-arr" type="date" value="${p.arrivee || ''}"></div>
+    <div><label for="pa-j-dep">Départ (facultatif)</label><input id="pa-j-dep" type="date" value="${p.depart || ''}" oninput="paDepartChange()"></div></div>
+    <div class="muted seance-aide">Le joueur paie les échéances datées à partir de son arrivée et avant son départ. Laisse vide s’il est là toute la saison.</div>
+    <fieldset id="pa-j-modes" class="pa-modes${p.depart ? '' : ' hidden'}"><legend>Après son départ, sa part est :</legend>
+      ${radio('repartir', 'Répartie entre les autres joueurs', 'Ils paient un peu plus à chaque échéance qui suit.')}
+      ${radio('ligue', 'Absorbée par la ligue', 'Les autres ne paient pas plus ; la ligue reçoit moins.')}
+      ${p.remplace ? '' : radio('remplace', 'Reprise par un nouveau joueur', 'Il paie la part du joueur parti à partir de son arrivée.')}
+    </fieldset>
+    <div id="pa-j-remp" class="${mode === 'remplace' && p.depart ? '' : 'hidden'}">${b
+      ? `<p class="muted">Part reprise par <b>${esc(nomJoueurPa(b.id))}</b> depuis le ${fmtJour(b.arrivee)}. Pour changer, touche ✎ sur sa ligne et retire-le de la saison.</p>`
+      : `<label for="pa-j-qui">Nouveau joueur</label>
+        <select id="pa-j-qui">${libres.length ? paOptionsJoueurs(libres, 'Choisis un régulier de la ligue…') : '<option value="">Aucun régulier de la ligue hors de la saison</option>'}</select>
+        <label for="pa-j-qui-date">Il reprend la part le</label><input id="pa-j-qui-date" type="date" value="${p.depart || ''}">
+        <div class="muted seance-aide">Par défaut, le jour du départ. Le nouveau joueur doit d’abord être inscrit comme régulier dans la ligue (onglet Joueurs).</div>`}</div>
+    <div class="actions"><button class="btn" onclick="paAppliquerJoueur('${p.id}')">Appliquer</button>
+      <button class="small ghost" onclick="paModifierJoueur(null)">Fermer</button></div>
+    <div id="pa-j-msg" class="msg"></div>
+    <div class="pa-retrait"><button class="small btn-del" onclick="paRetirerJoueur('${p.id}')">Retirer de la saison</button>
+      <span class="muted">Comme s’il n’y avait jamais été. Seulement s’il n’a rien payé ; sinon, inscris son départ.</span></div>
+  </div>`;
+}
+window.paModifierJoueur = id => { PA.pjOuvert = PA.pjOuvert === id ? null : id; paRendreParts(); paMajCalculs(); };
+window.paDepartChange = () => {
+  const dep = $('pa-j-dep').value;
+  $('pa-j-modes').classList.toggle('hidden', !dep);
+  const m = document.querySelector('input[name="pa-j-mode"]:checked');
+  $('pa-j-remp').classList.toggle('hidden', !(dep && m && m.value === 'remplace'));
+  const d = $('pa-j-qui-date'); if(d && dep && (!d.value || d.value < dep)) d.value = dep;
+};
+window.paAppliquerJoueur = id => {
+  const p = PA.parts.find(x => x.id === id); if(!p || !isAdmin()) return;
+  const nom = nomJoueurPa(id), refus = t => say('pa-j-msg', t, false);
+  const arr = $('pa-j-arr').value || null, dep = $('pa-j-dep').value || null;
+  const m = document.querySelector('input[name="pa-j-mode"]:checked');
+  const mode = m ? m.value : 'repartir';
+  const b = PA.parts.find(x => x.remplace === id);
+  if(arr && dep && dep <= arr) return refus('Le départ doit être après l’arrivée.');
+  if(p.remplace && !arr) return refus('Entre la date où il reprend la part.');
+  if(b && !dep) return refus(`${nomJoueurPa(b.id)} a repris sa part : retire d’abord ${nomJoueurPa(b.id)} de la saison pour annuler ce départ.`);
+  let qui = null, quiDate = null;
+  if(dep && mode === 'remplace' && !b){
+    qui = $('pa-j-qui').value; quiDate = $('pa-j-qui-date').value || dep;
+    if(!qui) return refus('Choisis le nouveau joueur qui reprend la part.');
+  }
+  p.arrivee = arr; p.depart = dep;
+  // « Reprise » : en attendant l'arrivée du nouveau joueur, la ligue absorbe la part
+  if(!b) p.mode = dep && mode !== 'repartir' ? 'ligue' : 'repartir';
+  if(qui) PA.parts.push({ id: qui, part: p.part, arrivee: quiDate, depart: null, mode: 'repartir', remplace: id });
+  PA.pjOuvert = null;
+  paRendreParts(); paMajCalculs();
+  say('pa-pj-msg', (qui ? `${nomJoueurPa(qui)} reprend la part de ${nom} à partir du ${fmtJour(quiDate)}.`
+    : dep ? `Départ de ${nom} le ${fmtJour(dep)}.` : `${nom} : dates modifiées.`) + ' Appuie sur « Enregistrer la saison » pour confirmer.', true);
+};
+function paTotalSaisi(){ return Math.round(Number($('pa-s-total').value || 0) * 100) / 100; }
+window.paMajCalculs = () => {
+  if(!$('pa-ech-somme')) return;
+  const total = paTotalSaisi();
+  const sEch = Math.round(somme(PA.echBrouillon, e => e.montant) * 100) / 100;
+  const juste = total > 0 && Math.abs(sEch - total) < 0.005;
+  const el = $('pa-ech-somme');
+  el.className = 'pa-somme ' + (juste ? 'ok' : 'bad');
+  el.innerHTML = `Réparti : <b>${argent(sEch)}</b> sur ${argent(total)}${juste ? ' ✓' : total > 0 ? ` · ${sEch < total ? 'il manque ' + argent(total - sEch) : 'trop de ' + argent(sEch - total)}` : ''}`;
+  // Sans échéance, aperçu sur le total entier
+  const echs = PA.echBrouillon.length ? PA.echBrouillon : (total > 0 ? [{ date: '', montant: total }] : []);
+  const { parJoueur, ligue } = dusApercu(echs, PA.parts);
+  document.querySelectorAll('[data-mt]').forEach(x => { x.textContent = argent(parJoueur.get(x.dataset.mt)); });
+  const nc = $('pa-pj-ligue');
+  if(nc){ nc.classList.toggle('hidden', !(ligue > 0)); nc.textContent = `Absorbé par la ligue (départs sans reprise) : ${argent(ligue)} que personne ne paie.`; }
+  if($('pa-btn-pub')) $('pa-btn-pub').disabled = !juste;
+  paMarquer();
+};
+window.paEch = (i, champ, v) => { PA.echBrouillon[i][champ] = champ === 'montant' ? Number(v) : v; paMajCalculs(); };
+window.paAjouterEch = () => { PA.echBrouillon.push({ date: '', montant: 0 }); paRendreEcheances(); paMajCalculs(); };
+window.paRetirerEch = i => { PA.echBrouillon.splice(i, 1); paRendreEcheances(); paMajCalculs(); };
+window.paRepartirEch = () => {
+  const n = PA.echBrouillon.length, total = paTotalSaisi();
+  if(!n || !(total > 0)) return say('pa-s-msg', 'Entre le total et au moins une échéance.', false);
+  const T = Math.round(total * 100), base = Math.floor(T / n);
+  PA.echBrouillon.forEach((e, i) => { e.montant = (base + (i === n - 1 ? T - base * n : 0)) / 100; });
+  paRendreEcheances(); paMajCalculs();
+};
+window.paChangerTotal = ouvrir => {
+  $('pa-total-box').classList.toggle('hidden', !ouvrir);
+  if(ouvrir){ $('pa-t1').value = ''; $('pa-t2').value = ''; $('pa-t-msg').textContent = ''; $('pa-t1').focus(); }
+};
+window.paValiderTotal = () => {
+  const a = $('pa-t1').value.trim(), b = $('pa-t2').value.trim();
+  if(!(Number(a) > 0)) return say('pa-t-msg', 'Entre le nouveau total.', false);
+  if(Math.round(Number(a) * 100) !== Math.round(Number(b) * 100)) return say('pa-t-msg', 'Les deux montants ne sont pas identiques.', false);
+  $('pa-s-total').value = Number(a).toFixed(2);
+  paChangerTotal(false);
+  paMajCalculs();
+  say('pa-s-msg', 'Nouveau total : ajuste les échéances au besoin, puis enregistre la saison.', true);
+};
+// Valide et enregistre les réglages ; renvoie true si c'est fait
+async function paEnregistrerReglages(){
+  const nom = $('pa-s-nom').value.trim(), debut = $('pa-s-debut').value, fin = $('pa-s-fin').value;
+  const refus = t => { say('pa-s-msg', t, false); return false; };
+  if(!nom) return refus('Entre le nom de la saison.');
+  if(!debut || !fin || fin < debut) return refus('Vérifie les dates de début et de fin.');
+  if(PA.echBrouillon.some(e => !e.date || !(Number(e.montant) > 0))) return refus('Chaque échéance doit avoir une date et un montant.');
+  const prix = Math.round(Number($('pa-s-prix').value || 0) * 100) / 100;
+  const { error } = await sb.rpc('enregistrer_saison', {
+    p_saison: PA.saisonId, p_nom: nom, p_debut: debut, p_fin: fin, p_total: paTotalSaisi(), p_prix_remplacant: prix,
+    p_echeances: PA.echBrouillon.map(e => ({ id: e.id || null, date: e.date, montant: Math.round(Number(e.montant) * 100) / 100 })),
+    p_joueurs: PA.parts.map(p => ({ player_id: p.id, part: p.part, arrivee: p.arrivee || null, depart: p.depart || null,
+      mode: p.depart ? (p.mode || 'repartir') : 'repartir', remplace: p.remplace || null }))
+  });
+  if(error) return refus('Erreur : ' + error.message);
+  return true;
+}
+window.paEnregistrer = async () => {
+  if(!isAdmin() || !(await paEnregistrerReglages())) return;
+  await paCharger();
+  say('pa-s-msg', paSaison()?.publiee ? 'Saison enregistrée : les joueurs voient les changements.' : 'Saison enregistrée. Elle est toujours un brouillon.', true);
+  paAlertes();
+};
+window.paPublier = async oui => {
+  if(!isAdmin() || (!oui && !paQuitterOk())) return;
+  if(oui && !(await paEnregistrerReglages())) return;
+  const { error } = await sb.rpc('publier_saison', { p_saison: PA.saisonId, p_publiee: oui });
+  await paCharger();
+  if(error) return say('pa-p-msg', 'Erreur : ' + error.message, false);
+  say('pa-p-msg', oui ? 'Saison publiée : les joueurs voient leurs paiements.' : 'Publication retirée : les joueurs ne voient plus cette saison.', true);
+  paAlertes();
+};
+// Formulaire « Nouvelle saison » dans la boîte Saison (même modèle que « + Nouveau match »)
+window.paNouvelle = open => {
+  if(open && PA && PA.saisons.length) return; // fonction à venir
+  $('pa-nouvelle').classList.toggle('hidden', !open);
+  $('pa-btn-nouvelle').classList.toggle('hidden', open);
+  if(open){
+    $('pa-n-nom').value = ''; $('pa-n-debut').value = ''; $('pa-n-fin').value = '';
+    $('pa-n-msg').textContent = '';
+    $('pa-n-nom').focus();
+  }
+};
+window.paCreerSaison = async () => {
+  if(!isAdmin()) return;
+  const nom = $('pa-n-nom').value.trim(), debut = $('pa-n-debut').value, fin = $('pa-n-fin').value;
+  if(!nom) return say('pa-n-msg', 'Entre le nom de la saison.', false);
+  if(!debut || !fin || fin < debut) return say('pa-n-msg', 'Vérifie les dates de début et de fin.', false);
+  if(!paQuitterOk()) return;
+  const { data, error } = await sb.rpc('creer_saison', { p_league: currentLeague.id, p_nom: nom, p_debut: debut, p_fin: fin });
+  if(error) return say('pa-n-msg', 'Erreur : ' + error.message, false);
+  PA.saisonId = data; PA.vue = 'reglages';
+  paNouvelle(false);
+  await paCharger();
+  say('pa-s-msg', 'Saison créée. Entre le total et les échéances.', true);
+};
+window.paSupprimerBrouillon = async () => {
+  const s = paSaison(); if(!s || s.publiee) return;
+  if(!confirm(`Supprimer le brouillon « ${s.nom} » ? Ses échéances et ses parts seront effacées.`)) return;
+  const { data, error } = await sb.from('saisons').delete().eq('id', s.id).select('id');
+  if(error || !data || !data.length) return say('pa-p-msg', 'Suppression impossible' + (error ? ' : ' + error.message : ' : un paiement est déjà inscrit.'), false);
+  PA.saisonId = null;
+  await paCharger();
+};
+// Joueurs de la saison : changements dans le brouillon, enregistrés avec « Enregistrer la saison »
+window.paPart = (pid, v) => {
+  const p = PA.parts.find(x => x.id === pid); if(!p) return;
+  p.part = Number(v);
+  const b = PA.parts.find(x => x.remplace === pid);
+  if(b){ b.part = p.part; paRendreParts(); } // le remplaçant reprend la même part
+  paMajCalculs();
+};
+window.paRetirerJoueur = pid => {
+  const nom = nomJoueurPa(pid);
+  const msg = (t, ok) => say($('pa-j-msg') ? 'pa-j-msg' : 'pa-pj-msg', t, ok);
+  // Refusé aussi par la base : un joueur qui a payé une échéance reste dans la saison (on inscrit son départ)
+  if(PA.suivi.some(r => r.player_id === pid && r.echeance_id && r.paiement_id))
+    return msg(`${nom} a déjà payé une échéance : impossible de le retirer. Inscris plutôt son départ (date de départ ci-dessus).`, false);
+  PA.parts = PA.parts.filter(p => p.id !== pid);
+  PA.parts.forEach(p => { if(p.remplace === pid) p.remplace = null; }); // son remplaçant devient un joueur ordinaire
+  PA.pjOuvert = null;
+  paRendreParts(); paMajCalculs();
+  say('pa-pj-msg', `${nom} sera retiré de la saison. Appuie sur « Enregistrer la saison » pour confirmer.`, true);
+};
+// Saison commencée : le joueur paie à partir d'aujourd'hui (date modifiable avec ✎)
+function paAjouterIds(ids){
+  const s = paSaison(), auj = aujourdhui();
+  const arrivee = s && auj > s.date_debut ? auj : null;
+  ids.forEach(id => PA.parts.push({ id, part: 1, arrivee, depart: null, mode: 'repartir', remplace: null }));
+  paRendreParts(); paMajCalculs();
+  say('pa-pj-msg', `${ids.map(nomJoueurPa).join(', ')} : ajouté${ids.length > 1 ? 's' : ''}${arrivee ? `, avec des paiements à partir d’aujourd’hui (${fmtJour(arrivee)}) ; touche ✎ pour changer la date` : ''}. Appuie sur « Enregistrer la saison » pour confirmer.`, true);
+}
+window.paAjouterJoueur = () => { const pid = $('pa-ajout').value; if(pid) paAjouterIds([pid]); };
+window.paAjouterNouveaux = () => { const ids = paRegHorsSaison().map(p => p.id); if(ids.length) paAjouterIds(ids); };
+
+/* Alerte (tous les onglets) et badge de l'onglet Paiements */
+// Alerte fermée pour la visite : propre à la ligue et au compte connecté
+// (un autre compte ouvert dans le même onglet du navigateur voit son alerte)
+const paCleAlerte = lid => 'fp-pa-alerte-' + lid + '-' + (currentUser ? currentUser.id : '');
+async function paAlertes(){
+  if(!currentLeague || !sb) return;
+  const lid = currentLeague.id;
+  let nb = 0, texte = '', grave = false;
+  if(isAdmin()){
+    const { data, error } = await sb.rpc('alertes_paiements', { p_league: lid });
+    if(error) return;
+    const a = (data && data[0]) || { en_retard: 0, bientot: 0 };
+    nb = a.en_retard + a.bientot; grave = a.en_retard > 0;
+    texte = [a.en_retard ? `${a.en_retard} paiement${a.en_retard > 1 ? 's' : ''} en retard` : '',
+             a.bientot ? `${a.bientot} paiement${a.bientot > 1 ? 's' : ''} d${a.bientot > 1 ? 'us' : 'û'} d’ici 2 semaines` : ''].filter(Boolean).join(', ');
+  } else {
+    const { data, error } = await sb.rpc('mes_paiements', { p_league: lid });
+    if(error) return;
+    const auj = aujourdhui();
+    const items = (data || []).filter(r => enAlerte(r, auj)).sort((a, b) => a.date_due < b.date_due ? -1 : 1);
+    const retard = items.filter(r => joursAvant(r.date_due, auj) < 0);
+    nb = items.length; grave = retard.length > 0;
+    if(retard.length === 1) texte = `Paiement en retard : ${argent(resteDu(retard[0]))} dû le ${fmtJour(retard[0].date_due)}.`;
+    else if(retard.length) texte = `${retard.length} paiements en retard (${argent(somme(retard, resteDu))}).`;
+    else if(items.length) texte = `Paiement de ${argent(resteDu(items[0]))} dû le ${fmtJour(items[0].date_due)}.` + (items.length > 1 ? ` (et ${items.length - 1} autre${items.length > 2 ? 's' : ''})` : '');
+  }
+  if(!currentLeague || currentLeague.id !== lid) return;
+  // Rouge s'il y a un retard, orange s'il n'y a que des paiements à venir
+  document.querySelectorAll('.pa-badge').forEach(b => {
+    b.textContent = nb; b.classList.toggle('hidden', !nb); b.classList.toggle('bientot', !grave);
+    b.title = texte; b.setAttribute('aria-label', texte);
+  });
+  let ferme = false;
+  try{ ferme = sessionStorage.getItem(paCleAlerte(lid)) === '1'; }catch(e){}
+  const box = $('pa-alerte');
+  box.classList.toggle('hidden', !texte || ferme);
+  box.classList.toggle('grave', grave);
+  box.innerHTML = texte ? `<span class="pa-alerte-txt">${esc(texte)}</span><button class="mini" onclick="paVoir()">Voir</button><button class="pa-alerte-x" onclick="paFermerAlerte()" aria-label="Fermer l’alerte">×</button>` : '';
+}
+window.paVoir = () => { showTab('paiements'); hautDePage(); };
+// Fermée pour la visite en cours seulement : elle revient à la prochaine ouverture de l'app
+window.paFermerAlerte = () => {
+  try{ sessionStorage.setItem(paCleAlerte(currentLeague.id), '1'); }catch(e){}
+  $('pa-alerte').classList.add('hidden');
+};
+// Rafraîchissement automatique (60 s) : pas pendant une saisie
+function paRafraichir(){
+  paAlertes();
+  if($('tab-paiements').classList.contains('hidden') || !PA) return;
+  if(isAdmin() && (PA.vue === 'reglages' || PA.ouvert || PA.rappel)) return;
+  paCharger();
+}
 
 /* ---------- init ---------- */
 buildPosForm();

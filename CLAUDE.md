@@ -32,9 +32,9 @@ Propriétaire : David Chacon (david.chacon@dweb.ca).
 
 ## Modèle de données (tables principales)
 
-`profiles`, `leagues` (dont `style_ligue`, v16), `league_members`, `league_players`, `players`, `player_contacts`, `join_requests`, `invitations`, `seances` (dont `equipes` jsonb, v15), `presences`, `matches`, `match_events`.
+`profiles`, `leagues` (dont `style_ligue`, v16), `league_members`, `league_players`, `players`, `player_contacts`, `join_requests`, `invitations`, `seances` (dont `equipes` jsonb, v15), `presences`, `matches`, `match_events`, `saisons`, `echeances`, `saison_joueurs`, `paiements` (v21).
 
-Fonctions d'accès : `is_super_admin()`, `is_league_member(lid)`, `is_league_admin(lid)`, `is_league_staff(lid)`, `is_admin_of_player(pid)`, `is_admin_somewhere()`, `is_request_admin_of_player(pid)`, `shares_league(pid)`, `is_player_owner(pid)`, `can_create_league()`.
+Fonctions d'accès : `is_admin_of_saison(sid)`, `is_saison_visible(sid)` (v21), `is_super_admin()`, `is_league_member(lid)`, `is_league_admin(lid)`, `is_league_staff(lid)`, `is_admin_of_player(pid)`, `is_admin_somewhere()`, `is_request_admin_of_player(pid)`, `shares_league(pid)`, `is_player_owner(pid)`, `can_create_league()`.
 
 ## Ordre des fichiers SQL
 
@@ -42,7 +42,7 @@ Voir `sql/README.md` pour le statut d'exécution de chaque fichier.
 
 ## État actuel
 
-- Fonctionnalités livrées : connexion, invitations (joueur et organisateur), demandes d'adhésion, séances et présences avec date limite, liste d'attente, équipes partagées, noms d'équipes (réservés au staff), matchs et statistiques, sauvegardes et restauration, rôles et quotas, liste des ligues pour le super admin, liens directs `#ligue=<id>&onglet=<tab>`, navigation (barre d'onglets en bas sur mobile, menu latéral sur grand écran ; Mes ligues, Ma fiche, Feuille de route et Déconnexion dans le menu), style de ligue (« Pick-up » seulement pour l'instant, « Plusieurs équipes » est réservé pour plus tard).
+- Fonctionnalités livrées : connexion, invitations (joueur et organisateur), demandes d'adhésion, séances et présences avec date limite, liste d'attente, équipes partagées, noms d'équipes (réservés au staff), matchs et statistiques, sauvegardes et restauration, rôles et quotas, liste des ligues pour le super admin, liens directs `#ligue=<id>&onglet=<tab>`, navigation (barre d'onglets en bas sur mobile, menu latéral sur grand écran ; Mes ligues, Ma fiche, Feuille de route et Déconnexion dans le menu), style de ligue (« Pick-up » seulement pour l'instant, « Plusieurs équipes » est réservé pour plus tard), paiements (v21 : saisons, échéances, part par joueur, suivi et rappels par le capitaine, alerte 2 semaines avant ; une seule saison par ligue pour l’instant, en attendant les saisons pour toute l’app ; Accès passe dans le menu ☰ sur téléphone).
 - Page d'accueil non connecté : présentation bêta sur invitation, contact, connexion au-dessus.
 - Connexion : courriel et mot de passe seulement pour la bêta. Session persistante. Pas d'Instagram ni de Facebook. Google possible plus tard.
 
