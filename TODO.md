@@ -21,7 +21,13 @@ Faite le 2026-12-10 : GitHub Pages sur `https://flairplay.dweb.ca` (HTTPS), DNS 
 
 - Page publique des équipes (lecture seule, sans connexion).
 - Chanson de célébration et annonceur maison.
-- Paiements (modèle dans le projet Claude « Flair play », doc `claude/modele-paiements.md`).
+- **Saisons pour toute l'app** (prochain gros changement, dans sa propre PR) : une ligue a plusieurs saisons (p. ex. hiver, été), et chaque saison a ses propres données : joueurs réguliers et remplaçants, matchs et présences, statistiques, paiements. Il faudra choisir la saison affichée, passer d'une saison à l'autre, et prévoir le passage des données actuelles vers une première saison. En attendant, Paiements ne permet qu'une saison par ligue (« Nouvelle saison » est grisé, « Fonction à venir », et la base refuse une deuxième saison).
+- **Paiements, suite** (la section Paiements v21 est livrée) :
+  - inclure saisons, échéances, parts et paiements dans l'export et la restauration du super admin ;
+  - rappel automatique par courriel (Resend, Edge Function) : à faire seulement avec l'accord de David, car le courriel du joueur passerait par un service externe (règle 2) ;
+  - notification Web Push 2 semaines avant une échéance (avec les notifications ci-dessous) ;
+  - donner aux assistants le suivi des paiements, si David le souhaite ;
+  - plusieurs saisons de paiements par ligue (avec le chantier « Saisons pour toute l'app »).
 - Logos vers Supabase Storage, avec une limite de taille.
 - Temps réel.
 - Plusieurs équipes par séance.
