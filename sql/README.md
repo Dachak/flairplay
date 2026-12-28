@@ -25,3 +25,4 @@ Les fichiers antérieurs (`supabase-schema.sql` v1, v2, v3) sont remplacés par 
 | 17 | supabase-schema-v19-evaluations-privees.sql | Évaluations (cotes, forces, faiblesses) visibles par le staff seulement ; liste des joueurs sans cote pour les membres | exécuté (développement et production) |
 | 18 | supabase-schema-v20-invitation-deja-membre.sql | Lien d’invitation : un joueur déjà dans la ligue y est amené directement ; demande déjà en attente signalée | exécuté (développement et production) |
 | 19 | supabase-schema-v21-paiements.sql | Paiements : saisons, échéances, parts des joueurs, paiements reçus ; le capitaine gère, chaque joueur voit seulement les siens | exécuté (développement et production) |
+| 20 | supabase-schema-v22-info-virement.sql | Paiements : information pour virement (courriel ou téléphone) de la saison, vue par les joueurs | à jouer en développement, puis en production après la fusion |
