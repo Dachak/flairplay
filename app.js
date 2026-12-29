@@ -203,6 +203,7 @@ const ICONES = {
   match: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   stats: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
   paiements: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  gestion: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   acces: '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
   ligues: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
   fiche: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
@@ -250,7 +251,8 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { toggleM
 function showTab(t){
   if(typeof paQuitterOk === 'function' && !paQuitterOk()) return; // modifications de saison non enregistrées
   if(t !== 'roadmap') setDeepLink(t);
-  ['joueurs','presences','equipes','match','stats','paiements','acces'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
+  if(t !== 'gestion' && PA && PA.vue === 'reglages') PA.vue = 'suivi'; // brouillon abandonné en quittant Gestion
+  ['joueurs','presences','equipes','match','stats','paiements','gestion'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab===t));
   document.querySelector('.lg-card').classList.toggle('hidden', t==='roadmap'); // pas de carte ligue sur la feuille de route
   $('pa-alerte').classList.toggle('hors-onglet', t==='roadmap' || t==='paiements');
@@ -261,9 +263,33 @@ function showTab(t){
   if(t==='equipes') loadSeancePresences().then(() => refreshTeamsFromDb());
   // Match : recharge aussi les équipes et le match en cours (ils ont pu être faits sur un autre appareil)
   if(t==='match') Promise.all([loadFinishedMatches(), refreshTeamsFromDb().then(loadCurrentMatch)]).then(renderMatch);
-  if(t==='acces'){ loadLinks(); loadRequests(); }
-  if(t==='paiements') paCharger();
+  if(t==='gestion') geAfficher();
+  if(t==='paiements' && PA){ $('tab-paiements').append($('pa-zone')); PA.vue = 'suivi'; paCharger(); }
 }
+
+// Gestion (staff) : Accès, et Réglages (ligue et saison de paiements, capitaine seulement)
+let geSous = null;
+function geAfficher(){
+  const admin = isAdmin();
+  geSous = admin ? (geSous || 'acces') : 'acces';
+  $('ge-onglets').classList.toggle('hidden', !admin);
+  $('ge-o-reglages').classList.toggle('on', geSous === 'reglages');
+  $('ge-o-acces').classList.toggle('on', geSous === 'acces');
+  $('ge-reglages').classList.toggle('hidden', geSous !== 'reglages');
+  $('ge-acces').classList.toggle('hidden', geSous !== 'acces');
+  setDeepLink(geSous === 'reglages' ? 'gestion-reglages' : 'gestion');
+  if(geSous === 'reglages' && PA){
+    $('ge-reglages').append($('pa-zone'));
+    PA.vue = 'reglages'; PA.ouvert = null; PA.rappel = null; PA.pjOuvert = null; PA.toutOuvert = false;
+    paCharger();
+  } else { loadLinks(); loadRequests(); }
+}
+window.geOnglet = o => {
+  if(o === geSous) return;
+  if(typeof paQuitterOk === 'function' && !paQuitterOk()) return; // modifications de saison non enregistrées
+  if(PA && PA.vue === 'reglages') PA.vue = 'suivi';
+  geSous = o; geAfficher(); hautDePage();
+};
 
 /* ---------- formulaire joueur ---------- */
 function buildPosForm(){
@@ -1861,10 +1887,19 @@ async function afterLogin(){
   const h = new URLSearchParams(location.hash.replace(/^#/, ''));
   if(h.get('ligue')){
     await openLeague(h.get('ligue'));
-    if(currentLeague && h.get('onglet')) showTab(h.get('onglet'));
+    if(currentLeague && h.get('onglet')) ouvrirOngletLien(h.get('onglet'));
     return;
   }
   showHome();
+}
+// Onglet d'un lien direct. Gestion : onglet=gestion (Accès), onglet=gestion-reglages (Réglages, capitaine) ;
+// onglet=acces (ancien nom) et onglet=gestion-acces mènent aussi à Accès. Gestion : staff seulement.
+function ouvrirOngletLien(o){
+  if(o === 'acces' || o === 'gestion-acces' || o === 'gestion'){ geSous = 'acces'; o = 'gestion'; }
+  else if(o === 'gestion-reglages'){ geSous = 'reglages'; o = 'gestion'; }
+  if(!['joueurs','presences','equipes','match','stats','paiements','gestion'].includes(o)) return;
+  if(o === 'gestion' && !isStaff()) return;
+  showTab(o);
 }
 // Met l'adresse à jour pour garder la ligue et l'onglet courants (utile en favori)
 function setDeepLink(tab){
@@ -2278,8 +2313,8 @@ window.openLeague = async id => {
   $('lg-desc').textContent = l.description || '';
   $('lg-logo').innerHTML = l.logo ? `<img src="${l.logo}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">` : DEFAULT_LOGO;
   document.querySelectorAll('.nav-acces').forEach(el => el.classList.toggle('hidden', !isStaff()));
-  document.body.classList.toggle('est-staff', isStaff()); // téléphone : Accès passe dans le menu ☰
-  PA = paEtatVide(); paNouvelle(false);
+  document.body.classList.toggle('est-staff', isStaff()); // téléphone : Gestion passe dans le menu ☰
+  PA = paEtatVide(); paNouvelle(false); geSous = null; $('tab-paiements').append($('pa-zone'));
   $('pa-contenu').innerHTML = ''; $('pa-alerte').classList.add('hidden');
   document.querySelectorAll('.pa-badge').forEach(b => b.classList.add('hidden'));
   $('btn-edit-league').classList.toggle('hidden', !isAdmin());
@@ -2534,9 +2569,6 @@ function nomJoueurPa(id){
 function paRendre(){
   if(!PA) return;
   const admin = isAdmin();
-  $('pa-vues').classList.toggle('hidden', !admin);
-  $('pa-vue-suivi').classList.toggle('on', PA.vue === 'suivi');
-  $('pa-vue-reglages').classList.toggle('on', PA.vue === 'reglages');
   const reglages = admin && PA.vue === 'reglages', aucune = !PA.saisons.length;
   $('pa-saison-box').classList.toggle('hidden', !reglages && (admin ? aucune : PA.saisons.length < 2));
   $('pa-saison').classList.toggle('hidden', aucune);
@@ -2553,12 +2585,12 @@ function paRendre(){
   if(!admin) return rendrePaiementsJoueur();
   if(PA.vue === 'reglages') rendreReglages(); else rendreSuivi();
 }
-window.paVue = async v => {
-  if(!PA || !paQuitterOk()) return;
-  // Suivi : données relues (montants changés dans Réglages ; brouillon non enregistré abandonné)
-  if(v === 'suivi' && PA.vue === 'reglages' && isAdmin() && PA.saisonId) await paChargerSaison();
-  PA.vue = v; PA.ouvert = null; PA.rappel = null; PA.pjOuvert = null; PA.toutOuvert = false;
-  paRendre();
+// Suivi : onglet Paiements ; Réglages : Gestion > Réglages (capitaine). Les données sont relues à l'arrivée.
+window.paVue = v => {
+  if(!PA) return;
+  if(v === 'reglages' && isAdmin()){ if(!$('tab-gestion').classList.contains('hidden')) return geOnglet('reglages'); geSous = 'reglages'; showTab('gestion'); }
+  else showTab('paiements');
+  hautDePage();
 };
 window.paFiltreRetard = () => { PA.filtreRetard = !PA.filtreRetard; PA.ouvert = null; PA.rappel = null; rendreSuivi(); };
 window.paOnglet = o => { PA.onglet = o; PA.ouvert = null; PA.rappel = null; PA.toutOuvert = false; rendreSuivi(); };
@@ -2619,7 +2651,7 @@ function rendreSuivi(){
   const auj = aujourdhui();
   const rem = PA.onglet === 'rem';
   const liste = PA.suivi.filter(r => r.genre === (rem ? 'remplacant' : 'regulier'));
-  let h = s.publiee ? '' : `<div class="card pa-note">Brouillon : les joueurs ne voient pas encore cette saison. Publie-la dans Réglages.</div>`;
+  let h = s.publiee ? '' : `<div class="card pa-note">Brouillon : les joueurs ne voient pas encore cette saison. Publie-la dans Gestion › Réglages.</div>`;
   if(PA.flash){ h += `<div class="pa-flash" role="status">${esc(PA.flash)}</div>`; PA.flash = ''; }
   const nv = paRegHorsSaison();
   if(nv.length) h += `<div class="pa-nouveaux">${paAvisNouveaux(nv, '')}<button class="mini" onclick="paVue('reglages')">Réglages</button></div>`;
@@ -2633,7 +2665,7 @@ function rendreSuivi(){
     h += `<div class="pa-nouveaux"><div class="pa-hors">
       <div>${un ? 'Ce match est' : `Ces ${PA.horsSaison.length} matchs sont`} hors des dates de la saison (du ${fmtJour(s.date_debut)} au ${fmtJour(s.date_fin)}). ${un ? 'Ses remplaçants confirmés ne paient' : 'Leurs remplaçants confirmés ne paient'} rien :</div>
       <ul>${lignes}</ul>
-      <div>Pour les facturer, change les dates de la saison dans Réglages.</div></div>
+      <div>Pour les facturer, change les dates de la saison dans Gestion › Réglages.</div></div>
       <button class="mini" onclick="paVue('reglages')">Réglages</button></div>`;
   }
   if(rem){
@@ -2664,7 +2696,7 @@ function rendreSuivi(){
     h += `<div class="pa-alerte-ligne${nbRetard ? ' grave' : ''}">${t}</div>`;
   }
   if(!liste.length){
-    h += `<div class="card muted">${rem ? (Number(s.prix_remplacant) > 0 ? `Aucun remplaçant confirmé à un match de cette saison (du ${fmtJour(s.date_debut)} au ${fmtJour(s.date_fin)}).` : 'Le prix par match des remplaçants n’est pas encore fixé (Réglages).') : 'Aucun joueur ou aucune échéance dans cette saison (Réglages).'}</div>`;
+    h += `<div class="card muted">${rem ? (Number(s.prix_remplacant) > 0 ? `Aucun remplaçant confirmé à un match de cette saison (du ${fmtJour(s.date_debut)} au ${fmtJour(s.date_fin)}).` : 'Le prix par match des remplaçants n’est pas encore fixé (Gestion › Réglages).') : 'Aucun joueur ou aucune échéance dans cette saison (Gestion › Réglages).'}</div>`;
     box.innerHTML = h; return;
   }
   // Ordre : joueurs en retard, puis dus d'ici 2 semaines, puis les autres (alphabétique dans chaque groupe)
@@ -2809,7 +2841,7 @@ function rendreReglages(){
     </div>
     <label for="pa-s-prix">Prix par match pour un remplaçant ($)</label>
     <input id="pa-s-prix" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(s.prix_remplacant) > 0 ? Number(s.prix_remplacant).toFixed(2) : ''}" oninput="paMarquer()">
-    <div class="muted seance-aide">Facturé automatiquement à chaque remplaçant confirmé à un match de la saison. Rien à ajouter : il apparaît dans Suivi, onglet Remplaçants.</div>
+    <div class="muted seance-aide">Facturé automatiquement à chaque remplaçant confirmé à un match de la saison. Rien à ajouter : il apparaît dans Paiements, onglet Remplaçants.</div>
     <label for="pa-s-virement">Information pour virement</label>
     <input id="pa-s-virement" type="text" maxlength="200" placeholder="email@example.com ou téléphone" value="${esc(s.info_virement || '')}" data-ref="${esc(s.info_virement || '')}" oninput="paVirementChange()">
     <div id="pa-s-virement2-box" class="hidden">

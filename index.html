@@ -298,7 +298,7 @@
   <button data-tab="match"><span class="ico" data-ico="match"></span><span>Match</span></button>
   <button data-tab="stats"><span class="ico" data-ico="stats"></span><span>Stats</span></button>
   <button data-tab="paiements"><span class="ico" data-ico="paiements"></span><span>Paiements</span><span class="badge pa-badge hidden"></span></button>
-  <button data-tab="acces" class="nav-acces hidden"><span class="ico" data-ico="acces"></span><span>Accès</span><span class="badge acces-badge hidden"></span></button>
+  <button data-tab="gestion" class="nav-acces hidden"><span class="ico" data-ico="gestion"></span><span>Gestion</span><span class="badge acces-badge hidden"></span></button>
 </nav>
 <main>
 
@@ -347,11 +347,20 @@
   <p class="lg-desc" id="lg-desc"></p>
 </article>
 
-<section id="tab-acces" class="hidden">
+<section id="tab-gestion" class="hidden">
+  <!-- Gestion (staff) : onglets Accès et Réglages (ligue et saison de paiements, capitaine seulement) -->
+  <div id="ge-onglets" class="row pa-vues hidden">
+    <button class="seg" id="ge-o-acces" onclick="geOnglet('acces')">Accès<span class="badge acces-badge hidden"></span></button>
+    <button class="seg" id="ge-o-reglages" onclick="geOnglet('reglages')">Réglages</button>
+  </div>
+  <!-- Réglages : la zone des paiements (#pa-zone) est ajoutée après la carte de la ligue -->
+  <div id="ge-reglages" class="hidden">
   <div class="card row" style="justify-content:space-between">
     <span class="muted">Informations de la ligue : nom, calibres, description, logo</span>
     <button class="small" id="btn-edit-league" onclick="editLeague(currentLeague.id)">Modifier la ligue</button>
   </div>
+  </div>
+  <div id="ge-acces">
   <div class="card">
     <h2 class="rm-title" style="margin-top:0">Lien d’invitation</h2>
     <p class="muted">Partage ce lien aux joueurs. Il est valide 7 jours et peut servir à plusieurs joueurs. Chaque demande doit être approuvée.</p>
@@ -364,6 +373,7 @@
     <div class="row"><button class="small" onclick="loadRequests()">Actualiser</button></div>
     <div id="req-list" style="margin-top:12px"></div>
     <div id="req-msg" class="msg"></div>
+  </div>
   </div>
 </section>
 <section id="tab-joueurs">
@@ -563,16 +573,13 @@
 </section>
 
 <section id="tab-paiements" class="hidden">
-  <!-- Capitaine : deux vues -->
-  <div id="pa-vues" class="row pa-vues hidden">
-    <button class="seg" id="pa-vue-suivi" onclick="paVue('suivi')">Suivi</button>
-    <button class="seg" id="pa-vue-reglages" onclick="paVue('reglages')">Réglages</button>
-  </div>
+  <!-- Zone des paiements : dans Paiements (suivi, ou vue du joueur), déplacée dans Gestion > Réglages pour le capitaine -->
+  <div id="pa-zone">
   <div id="pa-saison-box" class="card hidden">
     <label for="pa-saison" style="margin-top:0">Saison</label>
     <select id="pa-saison" onchange="paChoisirSaison(this.value)"></select>
     <div id="pa-saison-vide" class="muted hidden">Aucune saison pour l’instant.</div>
-    <!-- Capitaine, vue Réglages : créer une saison (formulaire séparé, vide), comme « Nouveau match » -->
+    <!-- Capitaine, Gestion > Réglages : créer une saison (formulaire séparé, vide), comme « Nouveau match » -->
     <div id="pa-saison-admin" class="hidden">
       <button id="pa-btn-nouvelle" class="btn ghost" onclick="paNouvelle(true)" style="width:100%;margin-top:26px">+ Nouvelle saison</button>
       <div id="pa-nouvelle-note" class="muted seance-aide hidden">Fonction à venir : une seule saison par ligue pour l’instant.</div>
@@ -595,6 +602,7 @@
   </div>
   <div id="pa-contenu"></div>
   <div id="pa-msg" class="msg"></div>
+  </div>
 </section>
 
 <section id="tab-stats" class="hidden">
@@ -623,7 +631,7 @@
     <button class="sn-item" data-tab="match"><span class="ico" data-ico="match"></span><span>Match</span></button>
     <button class="sn-item" data-tab="stats"><span class="ico" data-ico="stats"></span><span>Stats</span></button>
     <button class="sn-item" data-tab="paiements"><span class="ico" data-ico="paiements"></span><span>Paiements</span><span class="badge pa-badge hidden"></span></button>
-    <button class="sn-item nav-acces hidden" data-tab="acces"><span class="ico" data-ico="acces"></span><span>Accès</span><span class="badge acces-badge hidden"></span></button>
+    <button class="sn-item nav-acces hidden" data-tab="gestion"><span class="ico" data-ico="gestion"></span><span>Gestion</span><span class="badge acces-badge hidden"></span></button>
   </div>
   <div class="sn-links">
     <button class="sn-item" onclick="menuGo('home')"><span class="ico" data-ico="ligues"></span><span>Mes ligues</span></button>
