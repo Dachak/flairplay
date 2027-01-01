@@ -64,7 +64,8 @@ function load(){
 // Stockage local : présences, matchs, équipes et score seulement (pas les joueurs)
 function save(){
   try{ const { players, ...rest } = S; localStorage.setItem(KEY, JSON.stringify(rest)); }catch(e){}
-  if(teamsReady && currentSeance && isStaff()) saveTeamsDb();
+  // Équipes de la saison actives : les équipes s'enregistrent par saveEquipes() seulement
+  if(teamsReady && currentSeance && isStaff() && !modeSaison()) saveTeamsDb();
 }
 // Équipes partagées : chargées depuis la séance, enregistrées dans la base
 let teamsReady = false, teamsTimer = null;
@@ -73,20 +74,204 @@ function loadTeamsFromSeance(){
   S.A = Array.isArray(e.A) ? e.A : []; S.B = Array.isArray(e.B) ? e.B : [];
   S.names = { A: e.names?.A || 'Équipe A', B: e.names?.B || 'Équipe B' };
   teamsReady = !!currentSeance;
+  syncEquipes();
 }
-function saveTeamsDb(){
+// perso : équipes changées pour ce match seulement (vue « Équipes du jour », mode « équipes de la saison »)
+function saveTeamsDb(perso){
   clearTimeout(teamsTimer);
+  const seance = currentSeance;
+  const equipes = () => ({ A: S.A, B: S.B, names: S.names, ...(perso ? { perso: true } : {}) });
+  if(perso) seance.equipes = equipes(); // tout de suite : l'affichage suit les changements
   teamsTimer = setTimeout(async () => {
-    const equipes = { A: S.A, B: S.B, names: S.names };
-    const { error } = await sb.from('seances').update({ equipes }).eq('id', currentSeance.id);
+    const e = equipes();
+    const { error } = await sb.from('seances').update({ equipes: e }).eq('id', seance.id);
     if(error) say('seance-msg', 'Équipes non enregistrées : ' + error.message, false);
-    else currentSeance.equipes = equipes;
+    else seance.equipes = e;
   }, 400);
 }
+// Changement d'équipes par le staff (échange, retrait, génération…) : enregistré au bon endroit
+function saveEquipes(){
+  if(!modeSaison()) return save();
+  try{ const { players, ...rest } = S; localStorage.setItem(KEY, JSON.stringify(rest)); }catch(e){}
+  if(!isStaff()) return;
+  if(vueEquipes === 'saison') return enregistrerEquipesSaisonPlusTard();
+  if(currentSeance) saveTeamsDb(true);
+}
+
+/* ---------- Équipes de la saison (v24) ---------- */
+// Case « Garder les mêmes équipes toute la saison » (décochée par défaut). Cochée, chaque match part des
+// équipes de la saison : un régulier absent laisse sa place, un remplaçant confirmé la prend. Le staff peut
+// changer les équipes d'un match seulement (seances.equipes.perso) ; le match suivant repart de la saison.
+const EQ_VIDE = () => ({ A: [], B: [], names: { A: 'Équipe A', B: 'Équipe B' } });
+let EQS = { actif: false, actif_depuis: null, equipes: EQ_VIDE(), existe: false };
+let vueEquipes = 'match';   // 'match' (Équipes du jour) ou 'saison' (Équipes de la saison, staff)
+let eqsTimer = null;
+const modeSaison = () => !!(currentSaison && EQS.actif);
+function normEq(e){
+  const x = JSON.parse(JSON.stringify(e || {}));
+  return { A: Array.isArray(x.A) ? x.A : [], B: Array.isArray(x.B) ? x.B : [],
+    names: { A: (x.names && x.names.A) || 'Équipe A', B: (x.names && x.names.B) || 'Équipe B' } };
+}
+async function chargerEquipesSaison(){
+  EQS = { actif: false, actif_depuis: null, equipes: EQ_VIDE(), existe: false };
+  vueEquipes = 'match';
+  if(!currentSaison) return;
+  const { data, error } = await sb.from('saison_equipes').select('actif,actif_depuis,equipes').eq('saison_id', currentSaison.id).maybeSingle();
+  if(error || !data) return; // aucune ligne : mode désactivé
+  EQS = { actif: !!data.actif, actif_depuis: data.actif_depuis, equipes: normEq(data.equipes), existe: true };
+}
+async function enregistrerEquipesSaison(){
+  clearTimeout(eqsTimer);
+  if(!currentSaison || !isStaff()) return false;
+  const { data, error } = await sb.from('saison_equipes')
+    .upsert({ saison_id: currentSaison.id, actif: EQS.actif, equipes: EQS.equipes })
+    .select('actif,actif_depuis').single();
+  if(error){ say('swap-msg', 'Équipes de la saison non enregistrées : ' + error.message, false); return false; }
+  EQS.existe = true; EQS.actif_depuis = data.actif_depuis;
+  return true;
+}
+function enregistrerEquipesSaisonPlusTard(){
+  clearTimeout(eqsTimer);
+  eqsTimer = setTimeout(() => enregistrerEquipesSaison(), 400);
+}
+// Équipe de la saison d'un joueur ('A', 'B' ou null), seulement quand le mode est actif
+const equipeDe = pid => !modeSaison() ? null
+  : EQS.equipes.A.some(e => e.id === pid) ? 'A' : EQS.equipes.B.some(e => e.id === pid) ? 'B' : null;
+const nomEquipe = k => (EQS.equipes.names && EQS.equipes.names[k]) || ('Équipe ' + k);
+// Places de l'alignement de la saison : une place fixée est gardée ; une place manquante prend la première
+// libre, dans l'ordre de la liste ; null = en surplus. Aucune cote : même résultat pour tous.
+function placesSaison(liste){
+  const occ = { Attaquant: new Set(), 'Défenseur': new Set(), Gardien: new Set() };
+  const res = liste.map(e => ({ id: e.id, role: e.role, slot: e.slot }));
+  res.forEach(e => {
+    if(!occ[e.role]){ e.slot = null; return; }
+    if(Number.isInteger(e.slot) && e.slot >= 0 && e.slot < CAP[e.role] && !occ[e.role].has(e.slot)) occ[e.role].add(e.slot);
+    else if(e.slot !== null) e.slot = undefined;
+  });
+  res.forEach(e => {
+    if(e.slot !== undefined) return;
+    let s = 0; while(s < CAP[e.role] && occ[e.role].has(s)) s++;
+    if(s < CAP[e.role]){ e.slot = s; occ[e.role].add(s); } else e.slot = null;
+  });
+  return res;
+}
+// Équipes d'un match à partir de celles de la saison (fonction pure, sans cote) :
+// 1. les joueurs de l'alignement qui sont confirmés gardent leur place ; un absent laisse sa place vacante ;
+// 2. les places vacantes sont remplies (gardien, puis défense, puis attaque), d'abord par les joueurs en surplus
+//    confirmés de la même équipe, puis par les autres joueurs confirmés (remplaçants) dans l'ordre de leur
+//    confirmation, toujours dans l'équipe qui a le plus de places vacantes. Un joueur qui ne joue que ce poste passe en premier.
+// joueurs : [{ id, name, ratings }] (les clés de ratings donnent les postes) ; estPresent(id) ; confirmeLe(id) : date ou ''
+function equipesDuMatch(saison, joueurs, estPresent, confirmeLe){
+  const parId = new Map(joueurs.map(p => [p.id, p]));
+  const poses = id => { const p = parId.get(id); return p ? POS.filter(x => p.ratings && p.ratings[x] !== undefined) : []; };
+  const ordre = (x, y) => String(confirmeLe(x) || '~').localeCompare(String(confirmeLe(y) || '~'))
+    || String(parId.get(x).name || '').localeCompare(String(parId.get(y).name || ''), 'fr') || (x < y ? -1 : 1);
+  const choisir = (ids, role) => ids.find(id => { const ps = poses(id); return ps.length === 1 && ps[0] === role; })
+    || ids.find(id => poses(id).includes(role));
+  const res = { A: [], B: [] }, vac = { A: [], B: [] }, surplus = { A: [], B: [] }, pris = new Set();
+  ['A', 'B'].forEach(k => {
+    placesSaison(((saison && saison[k]) || []).filter(e => parId.has(e.id) && !pris.has(e.id) && poses(e.id).includes(e.role))).forEach(e => {
+      pris.add(e.id);
+      if(e.slot === null){ if(estPresent(e.id)) surplus[k].push(e); return; }
+      if(estPresent(e.id)) res[k].push({ id: e.id, role: e.role, slot: e.slot });
+      else vac[k].push({ role: e.role, slot: e.slot, absent: e.id });
+    });
+    // Places jamais occupées dans l'alignement de la saison : vacantes aussi
+    POS.forEach(role => { for(let s = 0; s < CAP[role]; s++){
+      if(!res[k].some(e => e.role === role && e.slot === s) && !vac[k].some(v => v.role === role && v.slot === s)) vac[k].push({ role, slot: s, absent: null });
+    } });
+  });
+  const ORDRE_POSTES = ['Gardien', 'Défenseur', 'Attaquant'];
+  const trierVac = k => vac[k].sort((x, y) => ORDRE_POSTES.indexOf(x.role) - ORDRE_POSTES.indexOf(y.role) || x.slot - y.slot);
+  // 2a. Surplus de la même équipe
+  ['A', 'B'].forEach(k => {
+    const ids = surplus[k].map(e => e.id).sort(ordre);
+    trierVac(k).slice().forEach(v => {
+      const id = ids.find(i => surplus[k].find(e => e.id === i).role === v.role) || choisir(ids, v.role);
+      if(!id) return;
+      ids.splice(ids.indexOf(id), 1);
+      res[k].push({ id, role: v.role, slot: v.slot });
+      vac[k].splice(vac[k].indexOf(v), 1);
+    });
+    ids.forEach(id => res[k].push({ id, role: surplus[k].find(e => e.id === id).role, slot: null }));
+  });
+  // 2b. Autres joueurs confirmés, dans l'ordre de confirmation
+  const pool = joueurs.map(p => p.id).filter(id => !pris.has(id) && estPresent(id)).sort(ordre);
+  ORDRE_POSTES.forEach(role => {
+    for(;;){
+      const equipes = ['A', 'B'].filter(k => vac[k].some(v => v.role === role));
+      if(!equipes.length) break;
+      const id = choisir(pool, role);
+      if(!id) break;
+      const k = equipes.length === 2 && vac.B.length > vac.A.length ? 'B' : equipes[0];
+      const v = trierVac(k).find(x => x.role === role);
+      pool.splice(pool.indexOf(id), 1);
+      res[k].push({ id, role, slot: v.slot });
+      vac[k].splice(vac[k].indexOf(v), 1);
+    }
+  });
+  return { A: res.A, B: res.B, vacants: vac };
+}
+// Met S.A / S.B / S.names à jour selon la vue (mode « équipes de la saison » seulement)
+function syncEquipes(){
+  if(!modeSaison()){ vueEquipes = 'match'; return; }
+  if(vueEquipes === 'saison'){ S.A = EQS.equipes.A; S.B = EQS.equipes.B; S.names = EQS.equipes.names; return; }
+  S.names = { ...EQS.equipes.names };
+  const e = currentSeance && currentSeance.equipes;
+  if(e && e.perso){
+    const garde = x => pById(x.id) && isPresent(x.id);
+    S.A = (e.A || []).filter(garde); S.B = (e.B || []).filter(garde);
+    return;
+  }
+  if(!currentSeance){ S.A = []; S.B = []; return; }
+  const r = equipesDuMatch(EQS.equipes, S.players, id => isPresent(id), id => (S.presRow && S.presRow[id] && S.presRow[id].repondu_at) || '');
+  S.A = r.A; S.B = r.B;
+}
+// Place vacante d'un match : nom du joueur de la saison qui l'occupe d'habitude (absent)
+function absentDeLaPlace(key, role, slot){
+  if(!modeSaison() || vueEquipes !== 'match') return '';
+  const e = placesSaison(EQS.equipes[key] || []).find(x => x.role === role && x.slot === slot);
+  if(!e || S.A.some(x => x.id === e.id) || S.B.some(x => x.id === e.id)) return '';
+  const p = pById(e.id);
+  return p ? p.name : '';
+}
+window.basculerModeSaison = async on => {
+  if(!isStaff() || !currentSaison) return;
+  if(on && !EQS.equipes.A.length && !EQS.equipes.B.length){
+    // Point de départ : les équipes du match affiché, sans les remplaçants
+    const reg = x => { const p = pById(x.id); return p && statutOf(p) === 'Régulier'; };
+    EQS.equipes = { A: S.A.filter(reg).map(x => ({ ...x })), B: S.B.filter(reg).map(x => ({ ...x })), names: { ...S.names } };
+  }
+  EQS.actif = on;
+  if(!await enregistrerEquipesSaison()){ EQS.actif = !on; renderTeams(); return; }
+  swapSel = null;
+  vueEquipes = on && !EQS.equipes.A.length && !EQS.equipes.B.length ? 'saison' : 'match';
+  if(!on) loadTeamsFromSeance();
+  renderTeams(); renderMatch(); renderPlayers(); renderReponse();
+  say('swap-msg', on ? 'Équipes de la saison activées : chaque match part de ces équipes.' : 'Les équipes sont de nouveau faites à chaque match.', true);
+};
+window.vueEquipesChoisir = v => { if(!modeSaison() || !isStaff()) return; vueEquipes = v; swapSel = null; renderTeams(); };
+window.revenirEquipesSaison = async () => {
+  if(!isStaff() || !currentSeance) return;
+  clearTimeout(teamsTimer);
+  const equipes = { A: [], B: [], names: { ...EQS.equipes.names }, perso: false };
+  const { error } = await sb.from('seances').update({ equipes }).eq('id', currentSeance.id);
+  if(error) return say('swap-msg', 'Erreur : ' + error.message, false);
+  currentSeance.equipes = equipes; swapSel = null;
+  renderTeams(); renderMatch();
+};
+window.changerNomEquipe = (key, v) => {
+  if(!isStaff()) return;
+  S.names[key] = v.trim() || (key === 'A' ? 'Équipe A' : 'Équipe B');
+  if(modeSaison()){ EQS.equipes.names[key] = S.names[key]; enregistrerEquipesSaisonPlusTard(); }
+  else save();
+  renderMatch(); renderTeams();
+};
 async function refreshTeamsFromDb(){
   if(currentSeance){
     const { data } = await sb.from('seances').select('equipes').eq('id', currentSeance.id).maybeSingle();
     if(data) currentSeance.equipes = data.equipes || { A: [], B: [] };
+    await chargerEquipesSaison(); // un autre membre du staff a pu les changer
     loadTeamsFromSeance();
   }
   renderTeams();
@@ -213,6 +398,7 @@ async function rechargerSaison(){
   $('player-list').innerHTML = '<div class="card muted">Chargement…</div>';
   closeForm(); fermerAjoutSaison();
   await loadLeaguePlayers();
+  await chargerEquipesSaison();
   await loadSeances();
   loadTeamsFromSeance();
   await loadSeancePresences();
@@ -315,6 +501,7 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { toggleM
 function showTab(t){
   if(typeof paQuitterOk === 'function' && !paQuitterOk()) return; // modifications de saison non enregistrées
   if(t !== 'roadmap') setDeepLink(t);
+  vueEquipes = 'match'; swapSel = null; // « Équipes de la saison » : vue du staff, quittée en changeant d'onglet
   if(t !== 'gestion' && PA && PA.vue === 'reglages') PA.vue = 'suivi'; // brouillon abandonné en quittant Gestion
   ['joueurs','presences','equipes','match','stats','paiements','gestion'].forEach(x => $('tab-'+x).classList.toggle('hidden', x!==t));
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab===t));
@@ -541,7 +728,7 @@ function renderPlayers(){
   const list = sortPlayers(S.players.filter(p => statutOf(p) === statutView));
   $('player-list').innerHTML = list.length ? list.map(p => `
     <div class="card ${p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':''} ${p.ratings.Gardien!==undefined?'gardien':''} ${statutOf(p)==='Remplaçant'?'remp':''}">
-      <div style="font-size:18px;font-weight:700;margin-bottom:6px">${esc(p.name)} ${p.sexe?`<span class="pill">${p.sexe}</span>`:''} ${statutOf(p)==='Remplaçant'?'<span class="pill">Remplaçant</span>':''} ${p.role==='admin'?'<span class="pill role-cap">Capitaine</span>':p.role==='sous_admin'?'<span class="pill role-ass">Assistant</span>':''}</div>
+      <div style="font-size:18px;font-weight:700;margin-bottom:6px">${esc(p.name)} ${p.sexe?`<span class="pill">${p.sexe}</span>`:''} ${statutOf(p)==='Remplaçant'?'<span class="pill">Remplaçant</span>':''} ${equipeDe(p.id) ? `<span class="pill pill-equipe" title="Équipe de la saison">${esc(nomEquipe(equipeDe(p.id)))}</span>` : ''} ${p.role==='admin'?'<span class="pill role-cap">Capitaine</span>':p.role==='sous_admin'?'<span class="pill role-ass">Assistant</span>':''}</div>
       <div>${posesOf(p).map(pos=>`<span class="pill">${pos}${p.ratings[pos] ? ` <b>${p.ratings[pos]}</b>` : ''}</span>`).join('')}</div>
       <div style="margin-top:8px">
         ${p.forces.map(f=>`<span class="tag f">＋ ${esc(traitName(f))}</span>`).join('')}
@@ -585,14 +772,17 @@ function improve(A,B){
     });
   }
 }
+// Équipes de la saison : tous les réguliers, présents ou non ; ceux en trop vont « En surplus »
+const candidatsEquipes = () => vueEquipes === 'saison' ? S.players.filter(p => statutOf(p) === 'Régulier') : S.players.filter(p => isPresent(p.id));
 function autoBalance(){
   const A=[], B=[], used = new Set();
+  const saison = vueEquipes === 'saison', cands0 = candidatsEquipes();
   // Gardiens d'abord (rare), puis défenseurs, puis attaquants
   ['Gardien','Défenseur','Attaquant'].forEach(pos => {
-    const cands = S.players
-      .filter(p => p.ratings[pos]!==undefined && !used.has(p.id) && isPresent(p.id))
+    const cands = cands0
+      .filter(p => p.ratings[pos]!==undefined && !used.has(p.id))
       .sort((x,y)=> cv(y.ratings[pos])-cv(x.ratings[pos]))
-      .slice(0, NEED[pos]*2);
+      .slice(0, saison && pos === 'Attaquant' ? undefined : NEED[pos]*2);
     cands.forEach((p,i) => {
       const round = Math.floor(i/2), k = i%2;
       const toA = (round%2===0) ? k===0 : k===1; // serpentin
@@ -601,28 +791,35 @@ function autoBalance(){
     });
   });
   improve(A,B);
+  if(saison){
+    // Réguliers restants : dans l'équipe qui a le moins de joueurs, à leur premier poste
+    cands0.filter(p => !used.has(p.id) && posesOf(p).length).forEach(p => (A.length <= B.length ? A : B).push({ id: p.id, role: posesOf(p)[0] }));
+    EQS.equipes.A = A; EQS.equipes.B = B;
+  }
   S.A=A; S.B=B;
-  save(); renderTeams();
+  saveEquipes(); renderTeams();
 }
 $('gen').onclick = () => {
   if(!peutModifierEquipes()) return;
-  const warns = POS.filter(pos => S.players.filter(p=>p.ratings[pos]!==undefined && isPresent(p.id)).length < NEED[pos]*2)
-    .map(pos => `${pos} : ${S.players.filter(p=>p.ratings[pos]!==undefined && isPresent(p.id)).length}/${NEED[pos]*2} disponibles`);
+  const cands = candidatsEquipes();
+  const warns = POS.filter(pos => cands.filter(p=>p.ratings[pos]!==undefined).length < NEED[pos]*2)
+    .map(pos => `${pos} : ${cands.filter(p=>p.ratings[pos]!==undefined).length}/${NEED[pos]*2} ${vueEquipes === 'saison' ? 'réguliers' : 'disponibles'}`);
   $('gen-warn').innerHTML = warns.length
     ? `<div class="warn">Pas assez de joueurs pour une équipe complète (${warns.join(' · ')}).</div>` : '';
   autoBalance();
 };
 window.moveTo = (id, team) => {
   if(!peutModifierEquipes()) return;
-  if(team && !isPresent(id)) return; // absent : pas dans les équipes
+  if(team && !isPresent(id) && vueEquipes !== 'saison') return; // absent : pas dans les équipes du match
   const role = firstRole(id);
   S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id);
+  if(vueEquipes === 'saison'){ EQS.equipes.A = S.A; EQS.equipes.B = S.B; }
   if(team) S[team].push({id, role});
-  save(); renderTeams();
+  saveEquipes(); renderTeams();
 };
 window.setRole = (id, team, role) => {
   if(!peutModifierEquipes()) return;
-  const e = S[team].find(x=>x.id===id); if(e){ e.role = role; e.slot = undefined; save(); renderTeams(); }
+  const e = S[team].find(x=>x.id===id); if(e){ e.role = role; e.slot = undefined; saveEquipes(); renderTeams(); }
 };
 function teamStats(arr){
   const total = arr.reduce((s,e)=>s+cv(pById(e.id).ratings[e.role]),0);
@@ -681,7 +878,9 @@ function rowHTML(e, key){
 function slotRows(key, role, idxs, grid){
   return idxs.map(i => {
     const e = grid[role][i];
-    return e ? rowHTML(e,key) : `<div class="member vacant" onclick="slotClick('${key}','${role}',${i})">Vacant</div>`;
+    if(e) return rowHTML(e,key);
+    const absent = absentDeLaPlace(key, role, i);
+    return `<div class="member vacant" onclick="slotClick('${key}','${role}',${i})">Vacant${absent ? ` <span class="muted">· place de ${esc(absent)}</span>` : ''}</div>`;
   }).join('');
 }
 window.toggleSel = (id, key) => {
@@ -703,8 +902,9 @@ window.rowClick = (id, key) => {
   S.A = S.A.filter(x=>x.id!==a.id && x.id!==b.id);
   S.B = S.B.filter(x=>x.id!==a.id && x.id!==b.id);
   S[key].push(aNew); S[tA].push(bNew);
+  if(vueEquipes === 'saison'){ EQS.equipes.A = S.A; EQS.equipes.B = S.B; }
   animIds = new Set([a.id, b.id]);
-  swapSel = null; save(); renderTeams(); renderMatch();
+  swapSel = null; saveEquipes(); renderTeams(); renderMatch();
 };
 window.slotClick = (team, role, idx) => {
   if(!peutModifierEquipes()) return;
@@ -714,8 +914,9 @@ window.slotClick = (team, role, idx) => {
   if(!posesOf(pById(a.id)).includes(role)){ $('swap-msg').textContent = 'Ce joueur ne joue pas ce poste.'; return; }
   S.A = S.A.filter(x=>x.id!==a.id); S.B = S.B.filter(x=>x.id!==a.id);
   S[team].push({id:a.id, role, slot:idx});
+  if(vueEquipes === 'saison'){ EQS.equipes.A = S.A; EQS.equipes.B = S.B; }
   animIds = new Set([a.id]);
-  swapSel = null; save(); renderTeams(); renderMatch();
+  swapSel = null; saveEquipes(); renderTeams(); renderMatch();
 };
 function renderMatchups(){
   $('matchups').classList.toggle('hidden', !voitCotes());
@@ -963,7 +1164,7 @@ function renderReponse(){
     couleur = 'none'; etat = '<b>Tu n’as pas encore répondu.</b>';
   }
   box.innerHTML = `<div style="font-weight:700;margin-bottom:6px">Ma réponse</div>
-    <div class="muted" style="font-size:14px;margin-bottom:12px">${limite}</div>
+    <div class="muted" style="font-size:14px;margin-bottom:12px">${limite}${equipeDe(S.myId) ? `<br>Ton équipe : <b>${esc(nomEquipe(equipeDe(S.myId)))}</b>` : ''}</div>
     <div class="row" style="gap:8px;margin-bottom:12px">
       <button class="${cls('oui')}" onclick="repondre('oui')">${libOui}</button>
       <button class="${cls('non')}" onclick="repondre('non')">${libNon}</button>
@@ -1077,8 +1278,45 @@ function renderPresences(){
     </div>`).join('') : '<div class="card muted">Aucun joueur dans cette liste.</div>';
 }
 
+// Encadré « Équipes de la saison » en haut de l'onglet Équipes
+function rendreEquipesSaisonBox(){
+  const box = $('eqs-box'); if(!box) return;
+  const actif = modeSaison(), saison = vueEquipes === 'saison';
+  const perso = !!(currentSeance && currentSeance.equipes && currentSeance.equipes.perso);
+  const vide = !EQS.equipes.A.length && !EQS.equipes.B.length;
+  // Bouton court ; ce qu'il fait est expliqué dessous, selon la vue
+  $('gen').textContent = 'Générer les équipes';
+  const regle = 'Chaque joueur joue à la position de sa cote. Par équipe : 6 attaquants, 4 défenseurs, 1 gardien.';
+  $('gen-aide').textContent = saison ? 'Répartit tous les réguliers de la saison en deux équipes de force égale ; ceux en trop vont « En surplus ». ' + regle
+    : actif ? 'Refait les équipes de ce match seulement, avec les joueurs confirmés. Les équipes de la saison ne changent pas. ' + regle
+    : 'Deux équipes de force égale avec les joueurs confirmés. ' + regle;
+  if(!currentSaison || (!isStaff() && !actif)){ box.innerHTML = ''; box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  if(!isStaff()){
+    box.innerHTML = `<div class="card eqs-card"><b>Équipes de la saison : ${esc(nomEquipe('A'))} contre ${esc(nomEquipe('B'))}</b>
+      <div class="muted eqs-aide">${perso ? 'Le capitaine a modifié les équipes pour ce match.' : 'Un régulier absent laisse sa place à un remplaçant confirmé.'}</div></div>`;
+    return;
+  }
+  const aide = actif && !saison && vide ? 'Les équipes de la saison ne sont pas encore faites : ouvre « Équipes de la saison » pour les générer ou placer les réguliers.' : '';
+  // Deux vues ; leur explication est dans la légende sous les boutons
+  const vue = (v, titre) => `<button class="seg${vueEquipes === v ? ' on' : ''}" onclick="vueEquipesChoisir('${v}')" aria-pressed="${vueEquipes === v}">${titre}</button>`;
+  box.innerHTML = `<div class="card eqs-card">
+    <label class="eqs-case"><input type="checkbox"${actif ? ' checked' : ''} onchange="basculerModeSaison(this.checked)">
+      <span><b>Garder les mêmes équipes toute la saison</b><span class="muted">Chaque match part des équipes de la saison ; seuls les absents sont remplacés.</span></span></label>
+    ${actif ? `<div class="row pa-vues eqs-vues">${vue('match', 'Équipes du jour')}${vue('saison', 'Équipes de la saison')}</div>
+      <dl class="eqs-legende">
+        <div><dt>Équipes du jour</dt><dd>les équipes du match choisi, selon les présences : un absent est remplacé par un remplaçant confirmé. Un changement vaut pour ce match seulement.</dd></div>
+        <div><dt>Équipes de la saison</dt><dd>les équipes de base, avec tous les réguliers, présents ou non. Un changement vaut pour toute la saison.</dd></div>
+      </dl>` : ''}
+    ${aide ? `<div class="muted eqs-aide">${aide}</div>` : ''}
+    ${actif && !saison && perso ? `<div class="eqs-perso"><span>Équipes modifiées pour ce match. Le prochain match repartira des équipes de la saison.</span>
+      <button class="mini" onclick="revenirEquipesSaison()">Revenir aux équipes de la saison</button></div>` : ''}
+  </div>`;
+}
 function renderTeams(){
+  syncEquipes();
   $('tab-equipes').classList.toggle('readonly', !isStaff());
+  rendreEquipesSaisonBox();
   $('share-box').classList.toggle('hidden', !(isStaff() || isSuperAdmin));
   $('teams-ro').textContent = isStaff() ? '' : 'Lecture seule : seul le capitaine ou un assistant modifie les équipes.';
   const d = Math.abs(sumCote(S.A) - sumCote(S.B));
@@ -1095,7 +1333,7 @@ function renderTeams(){
     const g = slotGrid(key);
     const surplus = S[key].filter(e=>e.slot==null);
     return `
-      <input value="${esc(S.names[key])}" ${isStaff() ? '' : 'readonly title="Seul le capitaine ou un assistant peut changer le nom"'} onchange="S.names['${key}']=this.value.trim()||'${key==='A'?'Équipe A':'Équipe B'}';save();renderMatch();renderTeams()">
+      <input value="${esc(S.names[key])}" aria-label="Nom de l’équipe ${key}" ${isStaff() ? '' : 'readonly title="Seul le capitaine ou un assistant peut changer le nom"'} onchange="changerNomEquipe('${key}', this.value)">
       ${voitCotes() ? `<div class="muted" style="margin-bottom:10px">Total ${sumCote(S[key])}</div>` : '<div style="margin-bottom:10px"></div>'}
       <div class="sec">
         <div class="sec-h">Attaquants ${cnt(countRole(key,'Attaquant'),6)}</div>
@@ -1117,7 +1355,7 @@ function renderTeams(){
   $('team-B').innerHTML = teamHTML('B');
 
   const assigned = new Set([...S.A,...S.B].map(e=>e.id));
-  const un = S.players.filter(p=>!assigned.has(p.id) && isPresent(p.id));
+  const un = candidatsEquipes().filter(p=>!assigned.has(p.id));
   $('unassigned').innerHTML = un.length ? un.map(p=>`
     <div class="member row" style="justify-content:space-between;flex-wrap:nowrap;${bordureJoueur(p)}">
       <div class="n">${esc(p.name)} <span class="muted">· ${posesOf(p).join(', ')}</span></div>
@@ -1125,7 +1363,7 @@ function renderTeams(){
         <button class="small" style="background:var(--a);color:#fff;border:none" onclick="moveTo('${p.id}','A')">→ A</button>
         <button class="small" style="background:var(--b);color:#fff;border:none" onclick="moveTo('${p.id}','B')">→ B</button>
       </div>
-    </div>`).join('') : '<div class="muted">Tous les joueurs sont assignés.</div>';
+    </div>`).join('') : `<div class="muted">${vueEquipes === 'saison' ? 'Tous les réguliers ont une équipe.' : 'Tous les joueurs sont assignés.'}</div>`;
   renderMatchups();
   if(animIds.size) setTimeout(() => { animIds = new Set(); }, 800);
 }
@@ -1255,7 +1493,8 @@ async function ensureMatch(){
   await loadCurrentMatch();
   if(S.matchId) return true;
   const id = newUuid();
-  const rosters = { A: S.A.map(e => e.id), B: S.B.map(e => e.id) };
+  vueEquipes = 'match'; syncEquipes(); // alignement du match (équipes de la saison : recalculé)
+    const rosters = { A: S.A.map(e => e.id), B: S.B.map(e => e.id) };
   const { error } = await sb.from('matches').insert({
     id, league_id: currentLeague.id, seance_id: currentSeance.id,
     team_a: S.names.A, team_b: S.names.B, score_a: 0, score_b: 0, status: 'en_cours', rosters
@@ -1289,6 +1528,7 @@ Il passera dans « Matchs terminés ».`)){ renderMatch(); return; }
     // aucun but : on ne garde pas de match vide
     await sb.from('matches').delete().eq('id', S.matchId);
   } else {
+    vueEquipes = 'match'; syncEquipes(); // alignement du match (équipes de la saison : recalculé)
     const rosters = { A: S.A.map(e => e.id), B: S.B.map(e => e.id) };
     const { error } = await sb.from('matches').update({
       status: 'termine', team_a: S.names.A, team_b: S.names.B,
@@ -1309,9 +1549,38 @@ async function loadFinishedMatches(){
   if(error){ $('stats-sub').textContent = 'Erreur : ' + error.message; return; }
   finishedMatches = data || [];
 }
+// Filtre des stats : 'tous', 'A', 'B' ou 'rem' (équipes de la saison actives)
+let statsFiltre = 'tous';
+window.filtrerStats = f => { statsFiltre = f; renderStats(); };
+// Équipe affichée dans les stats : équipe de la saison (régulier), « Remplaçant », ou « — »
+function equipeStats(id){
+  const p = pById(id);
+  if(p && statutOf(p) === 'Remplaçant') return { cle: 'rem', nom: 'Remplaçant' };
+  const k = equipeDe(id);
+  return k ? { cle: k, nom: nomEquipe(k) } : { cle: '', nom: '—' };
+}
+// Classement des équipes de la saison : parties terminées depuis l'activation du mode
+function classementHTML(){
+  if(!modeSaison()) return '';
+  const depuis = EQS.actif_depuis ? new Date(EQS.actif_depuis).getTime() : 0;
+  const t = { A: { mj:0, v:0, d:0, n:0, bp:0, bc:0 }, B: { mj:0, v:0, d:0, n:0, bp:0, bc:0 } };
+  finishedMatches.filter(m => new Date(m.played_at).getTime() >= depuis).forEach(m => {
+    const a = Number(m.score_a) || 0, b = Number(m.score_b) || 0;
+    [['A', a, b], ['B', b, a]].forEach(([k, pour, contre]) => {
+      const x = t[k]; x.mj++; x.bp += pour; x.bc += contre;
+      if(pour > contre) x.v++; else if(pour < contre) x.d++; else x.n++;
+    });
+  });
+  const ordre = ['A', 'B'].sort((x, y) => (t[y].v * 2 + t[y].n) - (t[x].v * 2 + t[x].n) || (t[y].bp - t[y].bc) - (t[x].bp - t[x].bc));
+  const diff = x => (x > 0 ? '+' : '') + x;
+  return `<div class="card"><h3>Classement des équipes</h3>
+    <div class="cl-row cl-head"><span>Équipe</span><span title="Matchs joués">MJ</span><span title="Victoires">V</span><span title="Défaites">D</span><span title="Nuls">N</span><span title="Buts pour">BP</span><span title="Buts contre">BC</span><span title="Différence">Diff</span></div>
+    ${ordre.map(k => { const x = t[k]; return `<div class="cl-row"><span>${esc(nomEquipe(k))}</span><span>${x.mj}</span><b>${x.v}</b><span>${x.d}</span><span>${x.n}</span><span>${x.bp}</span><span>${x.bc}</span><b>${diff(x.bp - x.bc)}</b></div>`; }).join('')}
+    <div class="muted" style="font-size:12px;margin-top:8px">Parties terminées depuis que les équipes de la saison sont activées.</div></div>`;
+}
 function renderStats(){
   const st = {};
-  const get = id => (st[id] ||= {name: nameOf(id), mj:0, b:0, p:0});
+  const get = id => (st[id] ||= {id, name: nameOf(id), mj:0, b:0, p:0});
   finishedMatches.forEach(m => {
     const r = m.rosters || {};
     new Set([...(r.A||[]), ...(r.B||[])]).forEach(id => get(id).mj++);
@@ -1320,14 +1589,22 @@ function renderStats(){
       (ev.assist_ids || []).forEach(id => get(id).p++);
     });
   });
-  const rows = Object.values(st).sort((x,y) => ((y.b+y.p)-(x.b+x.p)) || (y.b-x.b) || x.name.localeCompare(y.name,'fr'));
+  const mode = modeSaison();
+  if(!mode) statsFiltre = 'tous';
+  const rows = Object.values(st)
+    .filter(r => statsFiltre === 'tous' || equipeStats(r.id).cle === statsFiltre)
+    .sort((x,y) => ((y.b+y.p)-(x.b+x.p)) || (y.b-x.b) || x.name.localeCompare(y.name,'fr'));
+  $('stats-classement').innerHTML = classementHTML();
+  $('stats-filtre').innerHTML = mode ? [['tous', 'Tous'], ['A', nomEquipe('A')], ['B', nomEquipe('B')], ['rem', 'Remplaçants']]
+    .map(([k, t]) => `<button class="seg${statsFiltre === k ? ' on' : ''}" onclick="filtrerStats('${k}')" aria-pressed="${statsFiltre === k}">${esc(t)}</button>`).join('') : '';
+  $('stats-filtre').classList.toggle('hidden', !mode);
   $('stats-sub').textContent = finishedMatches.length
     ? finishedMatches.length + ' match(s) terminé(s) · Pts = buts + passes'
     : 'Aucun match terminé pour l’instant.';
   $('stats-table').innerHTML = rows.length ? `
     <div class="st-row st-head"><span>#</span><span>Joueur</span><span>MJ</span><span>B</span><span>P</span><span>Pts</span></div>
-    ${rows.map((r,i) => `<div class="st-row"><span class="muted">${i+1}</span><span class="st-name">${esc(r.name)}</span><span>${r.mj}</span><span>${r.b}</span><span>${r.p}</span><b>${r.b+r.p}</b></div>`).join('')}`
-    : '<div class="muted">Les statistiques apparaîtront après le premier match terminé.</div>';
+    ${rows.map((r,i) => `<div class="st-row"><span class="muted">${i+1}</span><span class="st-name">${esc(r.name)}${mode ? `<span class="st-equipe">${esc(equipeStats(r.id).nom)}</span>` : ''}</span><span>${r.mj}</span><span>${r.b}</span><span>${r.p}</span><b>${r.b+r.p}</b></div>`).join('')}`
+    : `<div class="muted">${finishedMatches.length ? 'Aucun joueur pour ce filtre.' : 'Les statistiques apparaîtront après le premier match terminé.'}</div>`;
 }
 // Parties d'un même match (soirée) : numérotées dans l'ordre où elles ont été jouées
 function numeroPartie(x){
@@ -1454,6 +1731,7 @@ function nomEquipePending(){
 }
 document.getElementById('finish-match').addEventListener('click', finishMatch);
 function renderMatch(){
+  syncEquipes();
   const canEdit = isStaff() && !!currentSeance;
   document.querySelectorAll('[data-goal], #finish-match').forEach(b => { b.disabled = !canEdit; });
   // Numéro de la partie en cours (ou à venir) si une partie est déjà terminée ce soir-là
@@ -1663,6 +1941,8 @@ async function buildBackup(){
   const lps = q(await sb.from('league_players').select('player_id,statut,ratings,forces,faiblesses,players(name,sexe)').eq('league_id', lid));
   const saisons = q(await sb.from('saisons').select('id,nom,date_debut,date_fin').eq('league_id', lid));
   const saison_membres = saisons.length ? q(await sb.from('saison_membres').select('saison_id,player_id,statut').in('saison_id', saisons.map(x => x.id))) : [];
+  // Équipes de la saison (v24) : lues sans bloquer l'export si la table n'existe pas encore
+  const saison_equipes = saisons.length ? ((await sb.from('saison_equipes').select('saison_id,actif,equipes').in('saison_id', saisons.map(x => x.id))).data || []) : [];
   const seances = q(await sb.from('seances').select('id,saison_id,nom,date_seance').eq('league_id', lid));
   const sIds = seances.map(x => x.id);
   const presences = sIds.length ? q(await sb.from('presences').select('seance_id,player_id,present').in('seance_id', sIds)) : [];
@@ -1684,9 +1964,9 @@ async function buildBackup(){
     (found || []).forEach(p => players.set(p.id, { id: p.id, name: p.name, sexe: p.sexe, inLeague: false, ratings: {}, forces: [], faiblesses: [] }));
     missing.filter(id => !players.has(id)).forEach(id => players.set(id, { id, name: 'Joueur retiré', sexe: null, inLeague: false, ratings: {}, forces: [], faiblesses: [] }));
   }
-  // version 3 : saisons et effectifs par saison (v23). Les paiements ne sont pas exportés.
+  // version 3 : saisons et effectifs par saison (v23), équipes de la saison (v24). Les paiements ne sont pas exportés.
   return { app: APP_NAME, version: 3, exportedAt: new Date().toISOString(), league,
-    players: [...players.values()], saisons, saison_membres, seances, presences,
+    players: [...players.values()], saisons, saison_membres, saison_equipes, seances, presences,
     matches: matches.map(({ match_events, ...m }) => ({ ...m, events: match_events })) };
 }
 async function insertChunks(table, rows, opts){
@@ -1725,6 +2005,12 @@ async function restoreBackup(d){
       .map(m => ({ saison_id: saMap[m.saison_id], player_id: m.player_id, statut: m.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier' }))
     : premiere ? d.players.filter(p => p.inLeague).map(p => ({ saison_id: premiere, player_id: p.id, statut: p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier' })) : [];
   await insertChunks('saison_membres', membres);
+  // Équipes de la saison (fichier v24 et plus), seulement les joueurs restaurés dans la ligue
+  const eqRows = (d.saison_equipes || []).filter(x => saMap[x.saison_id]).map(x => {
+    const e = normEq(x.equipes), garde = arr => arr.filter(y => y && dansLigue.has(y.id));
+    return { saison_id: saMap[x.saison_id], actif: !!x.actif, equipes: { A: garde(e.A), B: garde(e.B), names: e.names } };
+  });
+  if(eqRows.length) await insertChunks('saison_equipes', eqRows);
   const sMap = {};
   const seanceRows = d.seances.map(x => { const id = newUuid(); sMap[x.id] = id; return { id, league_id: lid, saison_id: saisonDe(x.saison_id), nom: x.nom || null, date_seance: x.date_seance }; });
   await insertChunks('seances', seanceRows);
@@ -2489,6 +2775,7 @@ window.openLeague = async (id, saisonId) => {
   await chargerSaisons(saisonId);
   PA.saisonId = currentSaison ? currentSaison.id : null;
   await loadLeaguePlayers();
+  await chargerEquipesSaison();
   await loadSeances();
   await loadSeancePresences();
   await loadCurrentMatch();
