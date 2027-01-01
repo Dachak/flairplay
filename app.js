@@ -680,8 +680,9 @@ window.retirerDeLaLigue = async () => {
 const joueursHorsSaisonAffichee = () => (S.ligue || []).filter(p => !p.statut).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 window.ouvrirAjoutSaison = open => {
   const autres = joueursHorsSaisonAffichee();
+  if(!autres.length) open = false; // aucun joueur de la ligue à ajouter : ni formulaire ni bouton
   $('as-box').classList.toggle('hidden', !open);
-  $('btn-ajout-saison').classList.toggle('hidden', !!open);
+  $('btn-ajout-saison').classList.toggle('hidden', !!open || !autres.length);
   if(!open) return;
   $('as-liste').innerHTML = autres.map(p => `<label class="as-ligne"><input type="checkbox" value="${p.id}"><span>${esc(p.name)}</span>
     <select aria-label="Statut de ${esc(p.name)}"><option value="Régulier">Régulier</option><option value="Remplaçant">Remplaçant</option></select></label>`).join('');
@@ -719,6 +720,8 @@ function sortPlayers(arr){
   return arr.sort(cmp[sortMode] || cmp.nom);
 }
 function renderPlayers(){
+  // « + Ajouter un joueur de la ligue à cette saison » : seulement s'il reste des joueurs de la ligue hors de la saison
+  if($('as-box') && $('as-box').classList.contains('hidden')) $('btn-ajout-saison').classList.toggle('hidden', !joueursHorsSaisonAffichee().length);
   const nReg = S.players.filter(p=>statutOf(p)==='Régulier').length;
   const nRem = S.players.filter(p=>statutOf(p)==='Remplaçant').length;
   $('seg-reg').textContent = 'Réguliers (' + nReg + ')';
