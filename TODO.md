@@ -19,7 +19,7 @@ Faite le 2026-12-10 : GitHub Pages sur `https://flairplay.dweb.ca` (HTTPS), DNS 
 
 ## Fonctions futures
 
-- **Équipes régulières** (priorité 2 de la feuille de route) : garder les mêmes équipes toutes les semaines (mêmes joueurs, même nom), et ne les ajuster que selon les absences et les remplaçants confirmés, au lieu de les générer à chaque match. Les équipes seraient propres à chaque saison (saisons livrées, v23).
+- [x] **Équipes régulières** : livrées en v24 (équipes stables pour la saison, au choix). Suite possible : historique des changements d’une saison à l’autre ; classement sur plusieurs saisons.
 - Page publique des équipes (lecture seule, sans connexion).
 - Chanson de célébration et annonceur maison.
 - **Saisons, suite** (les saisons v23 sont livrées) : statut d'un joueur qui change en cours de saison (p. ex. Remplaçant devenu Régulier : sa part de paiement est ajoutée, mais l'inverse se règle à la main dans Réglages) ; exporter aussi les paiements de chaque saison.

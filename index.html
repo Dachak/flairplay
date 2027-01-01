@@ -231,7 +231,7 @@
   <div class="card">
     <div class="rm-prio">Déjà livré</div>
     <ul class="rm-list rm-livre">
-      <li><span class="rm-date">1er janvier 2027</span><ul><li>Saisons : plusieurs saisons par ligue (hiver, été…), chacune avec ses joueurs réguliers et remplaçants, ses matchs, ses statistiques et ses paiements.</li><li>Passage d’une saison à l’autre dans l’encadré de la ligue ; la saison en cours s’affiche par défaut, et l’historique des saisons passées reste consultable.</li><li>Nouvelle saison : reprise des joueurs de la saison précédente (réguliers en premier), ou lien d’invitation propre à la saison. Un joueur déjà dans la ligue n’a qu’à choisir son statut.</li><li>Joueurs : retrait d’une saison ou de la ligue, et ajout d’un joueur de la ligue à la saison affichée.</li><li>Paiements au cent près : parts égales d’une échéance à l’autre, et total ajusté proposé au capitaine quand le montant ne se divise pas exactement.</li><li>Aperçu de ce que chaque joueur paiera à chaque versement, avant même d’enregistrer.</li><li>Suivi des paiements plus clair : aide pour confirmer un paiement reçu ; le joueur voit « Payé » et ce qu’il lui reste à payer.</li></ul></li>
+      <li><span class="rm-date">1er janvier 2027</span><ul><li>Équipes stables pour la saison (au choix) : les mêmes équipes et leurs noms à chaque match.</li><li>« Équipes du jour » : un régulier absent laisse sa place, prise automatiquement par un régulier en surplus ou un remplaçant confirmé. Un changement vaut pour ce match seulement ; le match suivant repart des « Équipes de la saison ».</li><li>Stats : équipe de chaque joueur, filtre par équipe et classement des équipes (victoires, défaites, nuls, buts).</li><li>Nom de l’équipe visible dans Joueurs et dans Ma réponse.</li><li>Nouveau match : la date s’ajoute automatiquement au nom.</li><li>Saisons : plusieurs saisons par ligue (hiver, été…), chacune avec ses joueurs réguliers et remplaçants, ses matchs, ses statistiques et ses paiements.</li><li>Passage d’une saison à l’autre dans l’encadré de la ligue ; la saison en cours s’affiche par défaut, et l’historique des saisons passées reste consultable.</li><li>Nouvelle saison : reprise des joueurs de la saison précédente (réguliers en premier), ou lien d’invitation propre à la saison. Un joueur déjà dans la ligue n’a qu’à choisir son statut.</li><li>Joueurs : retrait d’une saison ou de la ligue, et ajout d’un joueur de la ligue à la saison affichée.</li><li>Paiements au cent près : parts égales d’une échéance à l’autre, et total ajusté proposé au capitaine quand le montant ne se divise pas exactement.</li><li>Aperçu de ce que chaque joueur paiera à chaque versement, avant même d’enregistrer.</li><li>Suivi des paiements plus clair : aide pour confirmer un paiement reçu ; le joueur voit « Payé » et ce qu’il lui reste à payer.</li></ul></li>
       <li><span class="rm-date">28 décembre 2026</span><ul><li>Paiements : saisons, échéances et part de chaque joueur (gardien à 50 %, par exemple).</li><li>Chaque joueur voit ce qu’il doit et ce qu’il a payé, avec une alerte 2 semaines avant une échéance.</li><li>Remplaçants facturés automatiquement pour chaque match confirmé.</li><li>Suivi des paiements par le capitaine : retards en évidence, confirmation et rappels.</li><li>Départs et arrivées en cours de saison.</li></ul></li>
       <li><span class="rm-date">21 décembre 2026</span><ul><li>Mode clair au choix (le mode sombre reste par défaut).</li><li>Image des équipes imprimable.</li><li>Message de présence plus court à partager.</li><li>Création de compte simplifiée (confirmation du mot de passe, courriel prérempli).</li></ul></li>
       <li><span class="rm-date">20 décembre 2026</span><ul><li>Icône de l’app sur l’écran d’accueil (Android et iPhone).</li><li>Présences et Équipes plus lisibles : statut de chaque joueur en un coup d’œil.</li></ul></li>
@@ -244,28 +244,21 @@
   </div>
 
   <div class="card">
-    <div class="rm-prio">À venir — Priorité 1 : Équipes régulières</div>
-    <ul class="rm-list">
-      <li>Garder les mêmes équipes toutes les semaines, avec leur nom.</li>
-      <li>Ajuster seulement selon les absences et les remplaçants confirmés.</li>
-    </ul>
-  </div>
-  <div class="card">
-    <div class="rm-prio">Priorité 2 : App sur le téléphone et notifications</div>
+    <div class="rm-prio">À venir — Priorité 1 : App sur le téléphone et notifications</div>
     <ul class="rm-list">
       <li>Aide pour installer l’app sur l’écran d’accueil.</li>
       <li>Notifications : nouveau match, rappel avant la date limite, place confirmée, équipes prêtes, paiement à venir.</li>
     </ul>
   </div>
   <div class="card">
-    <div class="rm-prio">Priorité 3 : Plus de formats de ligue</div>
+    <div class="rm-prio">Priorité 2 : Plus de formats de ligue</div>
     <ul class="rm-list">
       <li>Ligues à plusieurs équipes, en plus du pick-up.</li>
       <li>Page publique des équipes, consultable sans connexion.</li>
     </ul>
   </div>
   <div class="card">
-    <div class="rm-prio">Priorité 4 : Ambiance</div>
+    <div class="rm-prio">Priorité 3 : Ambiance</div>
     <ul class="rm-list">
       <li>Chanson de célébration et annonceur maison pendant les matchs.</li>
     </ul>
@@ -478,7 +471,8 @@
     <details id="seance-edit" class="seance-box">
       <summary>Modifier ce match</summary>
       <label>Nom du match (facultatif)</label>
-      <input id="seance-name" placeholder="Ex. Lundi 9 nov.">
+      <input id="seance-name" placeholder="Ex. Match Lundi">
+      <div class="muted seance-aide">La date du match s’ajoute automatiquement au nom (p. ex. « Match Lundi · 12 janv. 2027 ») : inutile de l’écrire.</div>
       <label>Début du match</label>
       <input id="seance-debut" type="datetime-local">
       <label>Date limite de réponse</label>
@@ -500,7 +494,8 @@
     <div id="new-seance" class="seance-box hidden">
       <div class="seance-box-h">Nouveau match</div>
       <label>Nom du match (facultatif)</label>
-      <input id="new-name" placeholder="Ex. Lundi 9 nov.">
+      <input id="new-name" placeholder="Ex. Match Lundi">
+      <div class="muted seance-aide">La date du match s’ajoute automatiquement au nom (p. ex. « Match Lundi · 12 janv. 2027 ») : inutile de l’écrire.</div>
       <label>Début du match</label>
       <input id="new-debut" type="datetime-local">
       <label>Date limite de réponse</label>
@@ -543,9 +538,10 @@
 </section>
 
 <section id="tab-equipes" class="hidden">
+  <div id="eqs-box" class="hidden"></div>
   <div class="card" id="gen-card">
-    <div class="actions"><button class="btn" id="gen">Générer 2 équipes équilibrées</button></div>
-    <div class="muted" style="margin-top:8px;font-size:13px">Chaque joueur joue à la position de sa cote. Par équipe : 6 attaquants, 4 défenseurs, 1 gardien.</div>
+    <div class="actions"><button class="btn" id="gen">Générer les équipes</button></div>
+    <div class="muted" id="gen-aide" style="margin-top:8px;font-size:13px">Chaque joueur joue à la position de sa cote. Par équipe : 6 attaquants, 4 défenseurs, 1 gardien.</div>
     <div id="gen-warn"></div>
   </div>
   <div class="muted" id="teams-ro" style="margin:0 2px 10px"></div>
@@ -625,9 +621,11 @@
 </section>
 
 <section id="tab-stats" class="hidden">
+  <div id="stats-classement"></div>
   <div class="card">
     <h3>Classement des pointeurs</h3>
     <div class="muted" id="stats-sub" style="margin-bottom:12px"></div>
+    <div id="stats-filtre" class="row st-filtre hidden" role="group" aria-label="Filtrer par équipe"></div>
     <div id="stats-table"></div>
   </div>
 </section>
