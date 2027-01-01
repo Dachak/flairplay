@@ -124,33 +124,46 @@ function applyTeamsFix(){
   S.A = fix(S.A); S.B = fix(S.B);
   [S.A, S.B].forEach(arr => arr.forEach(e => { const p = pById(e.id); if(p && p.ratings[e.role] === undefined) e.role = posesOf(p)[0]; }));
 }
-// Charge les joueurs de la ligue : fiche (nom, sexe) + évaluation propre à la ligue
+// Charge les joueurs de la saison affichée : fiche (nom, sexe), évaluation propre à la ligue
+// (gardée d'une saison à l'autre) et statut propre à la saison (saison_membres, v23).
+// S.ligue : tous les joueurs de la ligue (noms des stats, ajout à la saison)
 async function loadLeaguePlayers(){
+  if(!currentSaison){ S.players = []; S.ligue = []; applyTeamsFix(); return true; }
   if(!voitCotes()){
     // Joueur : liste sans aucune évaluation. Les positions sont gardées comme clés, sans cote (valeur null).
-    const { data, error } = await sb.rpc('joueurs_de_la_ligue', { p_league: currentLeague.id });
-    if(error){ say('lp-msg', 'Erreur de chargement des joueurs : ' + error.message, false); return false; }
-    S.players = (data || []).map(r => ({
+    const [r1, r2] = await Promise.all([
+      sb.rpc('joueurs_de_la_saison', { p_saison: currentSaison.id }),
+      sb.rpc('joueurs_de_la_ligue', { p_league: currentLeague.id })
+    ]);
+    if(r1.error){ say('lp-msg', 'Erreur de chargement des joueurs : ' + r1.error.message, false); return false; }
+    S.players = (r1.data || []).map(r => ({
       id: r.player_id, name: r.name, sexe: r.sexe, statut: r.statut,
       ratings: Object.fromEntries((r.positions || []).map(pos => [pos, null])), forces: [], faiblesses: [],
       createdAt: new Date(r.created_at).getTime(), userId: null, role: r.role
     }));
+    S.ligue = (r2.data || []).map(r => ({ id: r.player_id, name: r.name }));
     applyTeamsFix();
     $('lp-msg').textContent = '';
     return true;
   }
-  const { data, error } = await sb.from('league_players')
-    .select('player_id, statut, ratings, forces, faiblesses, players(name, sexe, created_at, user_id)')
-    .eq('league_id', currentLeague.id);
+  const [r1, r2] = await Promise.all([
+    sb.from('league_players')
+      .select('player_id, statut, ratings, forces, faiblesses, players(name, sexe, created_at, user_id)')
+      .eq('league_id', currentLeague.id),
+    sb.from('saison_membres').select('player_id,statut').eq('saison_id', currentSaison.id)
+  ]);
+  const error = r1.error || r2.error;
   if(error){ say('lp-msg', 'Erreur de chargement des joueurs : ' + error.message, false); return false; }
-  S.players = data.filter(r => r.players).map(r => ({
-    id: r.player_id, name: r.players.name, sexe: r.players.sexe, statut: r.statut,
+  const statuts = new Map((r2.data || []).map(m => [m.player_id, m.statut]));
+  S.ligue = r1.data.filter(r => r.players).map(r => ({
+    id: r.player_id, name: r.players.name, sexe: r.players.sexe, statut: statuts.get(r.player_id) || null,
     ratings: r.ratings || {}, forces: r.forces || [], faiblesses: r.faiblesses || [],
     createdAt: new Date(r.players.created_at).getTime(), userId: r.players.user_id
   }));
+  S.players = S.ligue.filter(p => p.statut);
   const { data: mem } = await sb.from('league_members').select('user_id,role').eq('league_id', currentLeague.id);
   const roleByUser = new Map((mem || []).map(m => [m.user_id, m.role]));
-  S.players.forEach(p => { p.role = roleByUser.get(p.userId) || 'player'; });
+  S.ligue.forEach(p => { p.role = roleByUser.get(p.userId) || 'player'; });
   if((isStaff() || isSuperAdmin) && S.players.length){
     const { data: cts } = await sb.from('player_contacts').select('player_id,telephone,courriel,urgence_nom,urgence_tel').in('player_id', S.players.map(p => p.id));
     (cts || []).forEach(c => { const p = S.players.find(x => x.id === c.player_id); if(p) p.contacts = c; });
@@ -158,6 +171,57 @@ async function loadLeaguePlayers(){
   applyTeamsFix();
   $('lp-msg').textContent = '';
   return true;
+}
+
+/* ---------- Saisons (v23) ---------- */
+// Chaque saison a son effectif, ses matchs, ses stats et ses paiements. À chaque ouverture de la ligue,
+// on arrive sur la saison en cours ; une autre saison choisie reste affichée pendant la visite seulement.
+let saisonsLigue = [];     // saisons de la ligue, la plus récente en premier
+let currentSaison = null;  // saison affichée
+const saisonTerminee = s => !!(s && s.date_fin < aujourdhui());
+const nomSaison = s => s ? s.nom + (saisonTerminee(s) ? ' (terminée)' : '') : '';
+async function chargerSaisons(garder){
+  const { data, error } = await sb.from('saisons').select('id,nom,date_debut,date_fin,publiee')
+    .eq('league_id', currentLeague.id).order('date_debut', { ascending: false });
+  if(error) say('lp-msg', 'Erreur de chargement des saisons : ' + error.message, false);
+  saisonsLigue = data || [];
+  const id = garder && saisonsLigue.some(s => s.id === garder) ? garder : saisonParDefaut(saisonsLigue);
+  currentSaison = saisonsLigue.find(s => s.id === id) || null;
+  rendreSelecteurSaison();
+}
+function rendreSelecteurSaison(){
+  const box = $('lg-saison-box');
+  box.classList.toggle('hidden', !saisonsLigue.length);
+  const plusieurs = saisonsLigue.length > 1;
+  $('lg-saison').classList.toggle('hidden', !plusieurs);
+  $('lg-saison-nom').classList.toggle('hidden', plusieurs);
+  $('lg-saison-nom').textContent = nomSaison(currentSaison);
+  $('lg-saison').innerHTML = saisonsLigue.map(s => `<option value="${s.id}"${currentSaison && s.id === currentSaison.id ? ' selected' : ''}>${esc(nomSaison(s))}</option>`).join('');
+  $('lg-saison-dates').textContent = currentSaison ? `${fmtJour(currentSaison.date_debut)} au ${fmtJour(currentSaison.date_fin)}` : '';
+}
+window.choisirSaison = async id => {
+  if(currentSaison && id === currentSaison.id) return;
+  if(!paQuitterOk()){ rendreSelecteurSaison(); return; }
+  currentSaison = saisonsLigue.find(s => s.id === id) || currentSaison;
+  await rechargerSaison();
+};
+// Recharge tout ce qui dépend de la saison, puis l'onglet affiché
+async function rechargerSaison(){
+  rendreSelecteurSaison();
+  swapSel = null; pending = null; finishArmed = null; histEdit = null; confirmDel = null;
+  if(PA){ PA.saisonId = currentSaison ? currentSaison.id : null; PA.ouvert = null; PA.rappel = null; PA.pjOuvert = null; PA.toutOuvert = false; PA.refReglages = ''; }
+  $('player-list').innerHTML = '<div class="card muted">Chargement…</div>';
+  closeForm(); fermerAjoutSaison();
+  await loadLeaguePlayers();
+  await loadSeances();
+  loadTeamsFromSeance();
+  await loadSeancePresences();
+  await loadCurrentMatch();
+  await loadFinishedMatches();
+  renderPlayers(); renderPresences(); renderTeams(); renderMatch();
+  if(!$('tab-stats').classList.contains('hidden')) renderStats();
+  if(!$('tab-paiements').classList.contains('hidden') || (!$('tab-gestion').classList.contains('hidden') && geSous === 'reglages')) await paCharger();
+  if(!$('tab-gestion').classList.contains('hidden') && geSous !== 'reglages'){ loadLinks(); loadRequests(); }
 }
 // Ancien format (fichier JSON exporté) -> format actuel
 function normalizePlayer(p){
@@ -257,7 +321,7 @@ function showTab(t){
   document.querySelector('.lg-card').classList.toggle('hidden', t==='roadmap'); // pas de carte ligue sur la feuille de route
   $('pa-alerte').classList.toggle('hors-onglet', t==='roadmap' || t==='paiements');
   if(t==='roadmap') renderSugg();
-  if(t==='joueurs' && currentLeague) loadLeaguePlayers().then(ok => { if(ok) renderPlayers(); });
+  if(t==='joueurs' && currentLeague && currentSaison) loadLeaguePlayers().then(ok => { if(ok) renderPlayers(); });
   if(t==='stats') loadFinishedMatches().then(renderStats);
   if(t==='presences') loadSeancePresences().then(() => renderPresences());
   if(t==='equipes') loadSeancePresences().then(() => refreshTeamsFromDb());
@@ -319,6 +383,8 @@ function resetForm(){
   $('f-name').value=''; $('f-sexe').value='Homme'; $('f-statut').value=''; $('f-forces').value=''; $('f-faiblesses').value='';
   setIdentiteVerrouillee(false);
   setPosForm({});
+  if($('f-ligue-box')) $('f-ligue-box').classList.add('hidden');
+  confirmLigue = null;
   $('form-title').textContent='Ajouter un joueur';
   $('f-save').textContent='Ajouter';
 }
@@ -347,16 +413,20 @@ $('f-save').onclick = async () => {
   const forces = [...formSel.forces], faiblesses = [...formSel.faiblesses];
   $('f-msg').textContent = 'Enregistrement…';
   let err = null;
+  if(!currentSaison){ $('f-msg').textContent = 'Aucune saison : crée d’abord une saison (Gestion › Réglages).'; return; }
   if(editingId){
-    // identité (nom, sexe) dans la fiche ; évaluation (cotes, forces, faiblesses, statut) dans la ligue
+    // identité (nom, sexe) dans la fiche ; évaluation (cotes, forces, faiblesses) dans la ligue ; statut dans la saison
     // Joueur avec compte : la fiche de base n'est pas touchée, seulement l'évaluation dans la ligue
     if(!pById(editingId)?.userId) ({ error: err } = await sb.from('players').update({ name, sexe }).eq('id', editingId));
-    if(!err) ({ error: err } = await sb.from('league_players').update({ statut, ratings, forces, faiblesses })
+    if(!err) ({ error: err } = await sb.from('league_players').update({ ratings, forces, faiblesses })
       .eq('league_id', currentLeague.id).eq('player_id', editingId));
+    if(!err && statut !== statutOf(pById(editingId))) ({ error: err } = await sb.from('saison_membres').update({ statut })
+      .eq('saison_id', currentSaison.id).eq('player_id', editingId));
   } else {
     const pid = newUuid();
     ({ error: err } = await sb.from('players').insert({ id: pid, name, sexe, ratings, forces, faiblesses }));
     if(!err) ({ error: err } = await sb.from('league_players').insert({ league_id: currentLeague.id, player_id: pid, statut, ratings, forces, faiblesses }));
+    if(!err) ({ error: err } = await sb.from('saison_membres').insert({ saison_id: currentSaison.id, player_id: pid, statut }));
   }
   if(err){ $('f-msg').textContent = 'Erreur : ' + err.message; return; }
   $('f-msg').textContent = '';
@@ -376,22 +446,72 @@ window.editPlayer = id => {
   $('form-title').textContent='Modifier le joueur';
   $('f-save').textContent='Enregistrer';
   $('f-cancel').classList.remove('hidden');
+  // Retirer de la ligue : capitaine seulement (retire aussi l'accès et toutes les saisons)
+  $('f-ligue-box').classList.toggle('hidden', !isAdmin() || p.role === 'admin');
+  $('f-retirer-ligue').textContent = 'Retirer de la ligue';
+  confirmLigue = null;
   showForm(true);
   $('form-card').scrollIntoView({behavior:'smooth',block:'start'});
 };
+// Retirer de la saison (staff) : le joueur reste dans la ligue, avec ses cotes et ses autres saisons.
+// Impossible dans une saison terminée (refusé aussi par la base).
 let confirmDel = null;
+const peutRetirerDeSaison = p => isStaff() && currentSaison && !saisonTerminee(currentSaison)
+  && (isAdmin() || (p.role !== 'admin' && p.role !== 'sous_admin'));
 window.deletePlayer = async id => {
-  const p = pById(id); if(!p || !isStaff()) return;
+  const p = pById(id); if(!p || !peutRetirerDeSaison(p)) return;
   if(confirmDel !== id){
     confirmDel = id; renderPlayers();
     setTimeout(() => { if(confirmDel===id){ confirmDel=null; renderPlayers(); } }, 4000);
     return;
   }
   confirmDel = null;
-  const { error } = await sb.from('league_players').delete().eq('league_id', currentLeague.id).eq('player_id', id);
-  if(error){ $('lp-msg').textContent = 'Erreur : ' + error.message; return; }
+  const { error } = await sb.from('saison_membres').delete().eq('saison_id', currentSaison.id).eq('player_id', id);
+  if(error){ say('lp-msg', 'Erreur : ' + error.message, false); return; }
   S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id);
   save(); await loadLeaguePlayers(); renderPlayers(); renderTeams();
+  say('lp-msg', `${p.name} est retiré de la saison « ${currentSaison.nom} ». Il reste dans la ligue.`, true);
+};
+// Retirer de la ligue (capitaine, depuis la fiche du joueur) : retire l'accès et toutes ses saisons
+let confirmLigue = null;
+window.retirerDeLaLigue = async () => {
+  const id = editingId, p = pById(id); if(!p || !isAdmin()) return;
+  if(confirmLigue !== id){
+    confirmLigue = id; $('f-retirer-ligue').textContent = 'Confirmer le retrait de la ligue';
+    setTimeout(() => { if(confirmLigue === id){ confirmLigue = null; if($('f-retirer-ligue')) $('f-retirer-ligue').textContent = 'Retirer de la ligue'; } }, 4000);
+    return;
+  }
+  confirmLigue = null;
+  if(!confirm(`Retirer ${p.name} de la ligue « ${currentLeague.name} » ?\n\nIl perd l’accès à la ligue et sort de toutes ses saisons. Ses buts et ses paiements restent dans l’historique.`)) return;
+  const { error } = await sb.from('league_players').delete().eq('league_id', currentLeague.id).eq('player_id', id);
+  if(error){ $('f-msg').textContent = 'Erreur : ' + error.message; return; }
+  S.A = S.A.filter(x=>x.id!==id); S.B = S.B.filter(x=>x.id!==id);
+  closeForm(); save(); await loadLeaguePlayers(); renderPlayers(); renderTeams();
+  say('lp-msg', `${p.name} est retiré de la ligue.`, true);
+};
+// Ajouter à la saison un joueur de la ligue qui n'y est pas (staff)
+const joueursHorsSaisonAffichee = () => (S.ligue || []).filter(p => !p.statut).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+window.ouvrirAjoutSaison = open => {
+  const autres = joueursHorsSaisonAffichee();
+  $('as-box').classList.toggle('hidden', !open);
+  $('btn-ajout-saison').classList.toggle('hidden', !!open);
+  if(!open) return;
+  $('as-liste').innerHTML = autres.map(p => `<label class="as-ligne"><input type="checkbox" value="${p.id}"><span>${esc(p.name)}</span>
+    <select aria-label="Statut de ${esc(p.name)}"><option value="Régulier">Régulier</option><option value="Remplaçant">Remplaçant</option></select></label>`).join('');
+  $('as-titre').textContent = `Ajouter à la saison « ${currentSaison ? currentSaison.nom : ''} »`;
+  $('as-msg').textContent = '';
+};
+function fermerAjoutSaison(){ if($('as-box')) ouvrirAjoutSaison(false); }
+window.ajouterASaison = async () => {
+  if(!isStaff() || !currentSaison) return;
+  const rows = [...document.querySelectorAll('#as-liste .as-ligne')].filter(l => l.querySelector('input').checked)
+    .map(l => ({ saison_id: currentSaison.id, player_id: l.querySelector('input').value, statut: l.querySelector('select').value }));
+  if(!rows.length) return say('as-msg', 'Coche au moins un joueur.', false);
+  const { error } = await sb.from('saison_membres').insert(rows);
+  if(error) return say('as-msg', 'Erreur : ' + error.message, false);
+  ouvrirAjoutSaison(false);
+  await loadLeaguePlayers(); renderPlayers(); renderTeams();
+  say('lp-msg', `${rows.length} joueur${rows.length > 1 ? 's' : ''} ajouté${rows.length > 1 ? 's' : ''} à la saison.`, true);
 };
 function sortPlayers(arr){
   const POSR = {'Défenseur':0,'Attaquant':1,'Gardien':2};
@@ -432,8 +552,8 @@ function renderPlayers(){
         Urgence : ${esc(p.contacts.urgence_nom || '—')}${p.contacts.urgence_tel ? ' · ' + esc(p.contacts.urgence_tel) : ''}</div>` : ''}
       <div class="actions">
         ${isAdmin() && p.userId ? `<button class="small ${p.role === 'sous_admin' ? 'btn-jaune-contour' : 'btn-jaune'}" onclick="toggleSousAdmin('${p.id}', ${p.role === 'sous_admin'})">${p.role === 'sous_admin' ? 'Retirer Assistant' : 'Nommer Assistant'}</button>` : ''}
-        ${isStaff() ? `<button class="small btn-edit" onclick="editPlayer('${p.id}')">Modifier</button>
-        <button class="small btn-del ${confirmDel===p.id?'confirm':''}" onclick="deletePlayer('${p.id}')">${confirmDel===p.id ? 'Confirmer le retrait' : 'Retirer de la ligue'}</button>` : ''}
+        ${isStaff() ? `<button class="small btn-edit" onclick="editPlayer('${p.id}')">Modifier</button>` : ''}
+        ${peutRetirerDeSaison(p) ? `<button class="small btn-del ${confirmDel===p.id?'confirm':''}" onclick="deletePlayer('${p.id}')">${confirmDel===p.id ? 'Confirmer le retrait' : 'Retirer de la saison'}</button>` : ''}
       </div>
     </div>`).join('')
     : '<div class="card muted">Aucun joueur. Ajoute ton premier joueur ci-dessus.</div>';
@@ -706,7 +826,7 @@ function resumePlacesHTML(c){
       ? `Date limite passée (${fmtDT(currentSeance.date_limite)}) : les nouvelles réponses « oui » vont dans <b>Disponibles</b>, et le capitaine ou un assistant les confirme.`
       : `Les réguliers ont jusqu’au <b>${fmtDT(currentSeance.date_limite)}</b> pour répondre.`}</div>`;
   return `${ligneDate}<div class="pres-sum-h"><b>${c.confirmes}</b> confirmé${c.confirmes > 1 ? 's' : ''} sur <b>${c.cap}</b> places</div>
-    <div class="pres-bar${libres === 0 ? ' full' : ''}"><span style="width:${pct}%"></span></div>
+    <div class="pres-bar${libres === 0 ? '' : ' incomplet'}"><span style="width:${pct}%"></span></div>
     ${lignes.map(l => `<div>${l}</div>`).join('')}`;
 }
 function rangAttente(id){
@@ -803,7 +923,15 @@ window.copierMessage = async () => {
 };
 function renderReponse(){
   const box = $('rep-box');
-  if(!currentSeance || !S.myId || !S.players.some(p => p.id === S.myId)){ box.classList.add('hidden'); return; }
+  if(!currentSeance || !S.myId){ box.classList.add('hidden'); return; }
+  // Joueur de la ligue, mais pas de cette saison : il voit les matchs sans pouvoir répondre
+  if(!S.players.some(p => p.id === S.myId)){
+    const dansLigue = (S.ligue || []).some(p => p.id === S.myId);
+    box.classList.toggle('hidden', !dansLigue);
+    box.innerHTML = `<div style="font-weight:700;margin-bottom:6px">Ma réponse</div>
+      <div class="rep-status none">Tu n’es pas inscrit à cette saison. Pour la rejoindre, demande le lien d’invitation au capitaine.</div>`;
+    return;
+  }
   box.classList.remove('hidden');
   const moi = S.players.find(p => p.id === S.myId);
   const rem = statutOf(moi) === 'Remplaçant';
@@ -1007,12 +1135,13 @@ function renderTeams(){
 let seances = [];          // séances de la ligue
 let currentSeance = null;  // séance choisie
 let finishedMatches = [];  // matchs terminés de la ligue
-const nameOf = id => (pById(id) && pById(id).name) || 'Joueur retiré';
+const nameOf = id => (pById(id) && pById(id).name) || ((S.ligue || []).find(p => p.id === id) || {}).name || 'Joueur retiré';
 const seanceLabel = s => (s.nom ? s.nom + ' · ' : '') + new Date(s.date_seance + 'T12:00:00').toLocaleDateString('fr-CA', {dateStyle:'medium'});
 const seanceKey = () => 'flair-play-seance-' + (currentLeague ? currentLeague.id : '');
 async function loadSeances(){
   const { data, error } = await sb.from('seances').select('id,nom,date_seance,created_at,capacite,debut,date_limite,equipes')
-    .eq('league_id', currentLeague.id).order('date_seance', {ascending:false}).order('created_at', {ascending:false});
+    .eq('league_id', currentLeague.id).eq('saison_id', currentSaison ? currentSaison.id : '00000000-0000-0000-0000-000000000000')
+    .order('date_seance', {ascending:false}).order('created_at', {ascending:false});
   if(error){ say('seance-msg', 'Erreur : ' + error.message, false); return; }
   seances = data || [];
   let pick = null;
@@ -1053,8 +1182,9 @@ window.createSeance = async () => {
   const limite = isoOf($('new-limite').value) || limiteParDefaut(debut);
   const capacite = parseInt($('new-cap').value, 10);
   if(!(capacite > 0)) return say('seance-msg', 'Nombre de places invalide.', false);
+  if(!currentSaison) return say('seance-msg', 'Aucune saison : crée d’abord une saison (Gestion › Réglages).', false);
   const { data, error } = await sb.from('seances')
-    .insert({ league_id: currentLeague.id, nom, debut, date_limite: limite, capacite,
+    .insert({ league_id: currentLeague.id, saison_id: currentSaison.id, nom, debut, date_limite: limite, capacite,
       date_seance: new Date(debut || Date.now()).toLocaleDateString('en-CA') })
     .select('id').single();
   if(error) return say('seance-msg', 'Erreur : ' + error.message, false);
@@ -1172,9 +1302,10 @@ Il passera dans « Matchs terminés ».`)){ renderMatch(); return; }
 };
 async function loadFinishedMatches(){
   if(!currentLeague) return;
+  if(!currentSaison){ finishedMatches = []; return; }
   const { data, error } = await sb.from('matches')
     .select('id,seance_id,played_at,team_a,team_b,score_a,score_b,rosters,match_events(id,team,scorer_id,assist_ids,created_at)')
-    .eq('league_id', currentLeague.id).eq('status', 'termine').order('played_at', {ascending:false});
+    .eq('league_id', currentLeague.id).eq('saison_id', currentSaison.id).eq('status', 'termine').order('played_at', {ascending:false});
   if(error){ $('stats-sub').textContent = 'Erreur : ' + error.message; return; }
   finishedMatches = data || [];
 }
@@ -1530,11 +1661,13 @@ async function buildBackup(){
   const q = r => { if(r.error) throw new Error(r.error.message); return r.data; };
   const league = q(await sb.from('leagues').select('name,cible,calibre_min,calibre_max,description,logo').eq('id', lid).single());
   const lps = q(await sb.from('league_players').select('player_id,statut,ratings,forces,faiblesses,players(name,sexe)').eq('league_id', lid));
-  const seances = q(await sb.from('seances').select('id,nom,date_seance').eq('league_id', lid));
+  const saisons = q(await sb.from('saisons').select('id,nom,date_debut,date_fin').eq('league_id', lid));
+  const saison_membres = saisons.length ? q(await sb.from('saison_membres').select('saison_id,player_id,statut').in('saison_id', saisons.map(x => x.id))) : [];
+  const seances = q(await sb.from('seances').select('id,saison_id,nom,date_seance').eq('league_id', lid));
   const sIds = seances.map(x => x.id);
   const presences = sIds.length ? q(await sb.from('presences').select('seance_id,player_id,present').in('seance_id', sIds)) : [];
   const matches = q(await sb.from('matches')
-    .select('id,seance_id,status,team_a,team_b,score_a,score_b,played_at,rosters,match_events(id,team,scorer_id,assist_ids,created_at)')
+    .select('id,seance_id,saison_id,status,team_a,team_b,score_a,score_b,played_at,rosters,match_events(id,team,scorer_id,assist_ids,created_at)')
     .eq('league_id', lid));
   // Joueurs : ceux de la ligue, plus ceux qui ont des buts ou des matchs (même retirés de la ligue)
   const players = new Map();
@@ -1551,8 +1684,9 @@ async function buildBackup(){
     (found || []).forEach(p => players.set(p.id, { id: p.id, name: p.name, sexe: p.sexe, inLeague: false, ratings: {}, forces: [], faiblesses: [] }));
     missing.filter(id => !players.has(id)).forEach(id => players.set(id, { id, name: 'Joueur retiré', sexe: null, inLeague: false, ratings: {}, forces: [], faiblesses: [] }));
   }
-  return { app: APP_NAME, version: 2, exportedAt: new Date().toISOString(), league,
-    players: [...players.values()], seances, presences,
+  // version 3 : saisons et effectifs par saison (v23). Les paiements ne sont pas exportés.
+  return { app: APP_NAME, version: 3, exportedAt: new Date().toISOString(), league,
+    players: [...players.values()], saisons, saison_membres, seances, presences,
     matches: matches.map(({ match_events, ...m }) => ({ ...m, events: match_events })) };
 }
 async function insertChunks(table, rows, opts){
@@ -1575,12 +1709,28 @@ async function restoreBackup(d){
     ratings: p.ratings || {}, forces: p.forces || [], faiblesses: p.faiblesses || [] })), { onConflict: 'id', ignoreDuplicates: true });
   await insertChunks('league_players', d.players.filter(p => p.inLeague).map(p => ({ league_id: lid, player_id: p.id,
     statut: p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier', ratings: p.ratings || {}, forces: p.forces || [], faiblesses: p.faiblesses || [] })));
+  // Saisons : celles du fichier (version 3), sinon la « Première saison » créée avec la ligue, qui reçoit tout
+  const { data: auto } = await sb.from('saisons').select('id').eq('league_id', lid);
+  const premiere = auto && auto[0] ? auto[0].id : null;
+  const saMap = {};
+  for(const x of (d.saisons || [])){
+    const { data: nid, error: es } = await sb.rpc('creer_saison', { p_league: lid, p_nom: x.nom, p_debut: x.date_debut, p_fin: x.date_fin });
+    if(es) throw new Error('saisons : ' + es.message);
+    saMap[x.id] = nid;
+  }
+  if(Object.keys(saMap).length && premiere) await sb.from('saisons').delete().eq('id', premiere);
+  const saisonDe = id => saMap[id] || premiere;
+  const dansLigue = new Set(d.players.filter(p => p.inLeague).map(p => p.id));
+  const membres = d.saison_membres ? d.saison_membres.filter(m => saMap[m.saison_id] && dansLigue.has(m.player_id))
+      .map(m => ({ saison_id: saMap[m.saison_id], player_id: m.player_id, statut: m.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier' }))
+    : premiere ? d.players.filter(p => p.inLeague).map(p => ({ saison_id: premiere, player_id: p.id, statut: p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier' })) : [];
+  await insertChunks('saison_membres', membres);
   const sMap = {};
-  const seanceRows = d.seances.map(x => { const id = newUuid(); sMap[x.id] = id; return { id, league_id: lid, nom: x.nom || null, date_seance: x.date_seance }; });
+  const seanceRows = d.seances.map(x => { const id = newUuid(); sMap[x.id] = id; return { id, league_id: lid, saison_id: saisonDe(x.saison_id), nom: x.nom || null, date_seance: x.date_seance }; });
   await insertChunks('seances', seanceRows);
   await insertChunks('presences', d.presences.filter(x => sMap[x.seance_id]).map(x => ({ seance_id: sMap[x.seance_id], player_id: x.player_id, present: !!x.present })));
   const mMap = {};
-  const matchRows = d.matches.map(m => { const id = newUuid(); mMap[m.id] = id; return { id, league_id: lid, seance_id: sMap[m.seance_id] || null,
+  const matchRows = d.matches.map(m => { const id = newUuid(); mMap[m.id] = id; return { id, league_id: lid, seance_id: sMap[m.seance_id] || null, saison_id: saisonDe(m.saison_id),
     status: m.status === 'en_cours' ? 'en_cours' : 'termine', team_a: m.team_a, team_b: m.team_b, score_a: m.score_a || 0, score_b: m.score_b || 0,
     played_at: m.played_at, rosters: m.rosters || {A:[], B:[]} }; });
   await insertChunks('matches', matchRows);
@@ -1630,7 +1780,7 @@ $('imp-file').onchange = e => {
     try{ d = JSON.parse(reader.result); }catch(err){ d = null; }
     e.target.value = '';
     if(!d){ alert('Ce fichier n\'est pas une sauvegarde ' + APP_NAME + ' valide.'); return; }
-    if(d.version === 2 && d.league){
+    if((d.version === 2 || d.version === 3) && d.league){
       if(!isSuperAdmin){ alert('La restauration complète est réservée au super admin. Tu peux importer un fichier de joueurs dans une ligue dont tu es admin.'); return; }
       if(!confirm('Restaurer cette sauvegarde dans une nouvelle ligue ? Rien de l\'existant ne sera modifié.')) return;
       try{
@@ -1647,7 +1797,7 @@ $('imp-file').onchange = e => {
       if(!isSuperAdmin) throw new Error('admin');
       $('sauv-msg').textContent = 'Import en cours…';
       let added = 0, skipped = 0;
-      const existing = new Set(S.players.map(p => p.name.trim().toLowerCase()));
+      const existing = new Set((S.ligue && S.ligue.length ? S.ligue : S.players).map(p => p.name.trim().toLowerCase()));
       for(const raw of d.players){
         const p = normalizePlayer(raw);
         if(existing.has(p.name.trim().toLowerCase())){ skipped++; continue; }
@@ -1656,6 +1806,8 @@ $('imp-file').onchange = e => {
         if(e1) throw e1;
         const { error: e2 } = await sb.from('league_players').insert({ league_id: currentLeague.id, player_id: pid, statut: p.statut, ratings: p.ratings, forces: p.forces, faiblesses: p.faiblesses });
         if(e2) throw e2;
+        // Ajouté aussi à la saison affichée
+        if(currentSaison){ const { error: e3 } = await sb.from('saison_membres').insert({ saison_id: currentSaison.id, player_id: pid, statut: p.statut }); if(e3) throw e3; }
         existing.add(p.name.trim().toLowerCase()); added++;
       }
       await loadLeaguePlayers(); resetForm(); renderPlayers(); renderTeams();
@@ -1801,7 +1953,7 @@ async function loadInviteBanner(){
   if(!inv.valid){ modeAuth(false); $('inv-banner').textContent = 'Ce lien d’invitation n’est plus valide (expiré ou désactivé).'; return; }
   $('inv-banner').textContent = inv.kind === 'organisateur'
     ? 'Tu as été invité à devenir organisateur. Crée ton compte, ou connecte-toi si tu en as déjà un, pour accepter.'
-    : `Tu as été invité à rejoindre la ligue « ${inv.league_name} ». Crée ton compte, ou connecte-toi si tu en as déjà un.`;
+    : `Tu as été invité à rejoindre ${inv.saison_nom ? `la saison « ${inv.saison_nom} » de ` : ''}la ligue « ${inv.league_name} ». Crée ton compte, ou connecte-toi si tu en as déjà un.`;
   $('auth-switch').classList.remove('hidden');
 }
 
@@ -1909,10 +2061,10 @@ function setDeepLink(tab){
 async function handleInvite(){
   const { data, error } = await sb.rpc('get_invitation', { p_token: inviteToken });
   const inv = data && data[0];
-  // Joueur déjà dans la ligue (v20) : on l'y amène directement, même si le lien a expiré
+  // Joueur déjà dans la saison du lien (v20, v23) : on l'y amène directement, même si le lien a expiré
   if(inv && inv.kind === 'joueur' && inv.deja_membre && inv.league_id){
     inviteToken = null; clearInviteUrl();
-    await openLeague(inv.league_id);
+    await openLeague(inv.league_id, inv.saison_id);
     if(currentLeague) return true;
   }
   if(error || !inv || !inv.valid){ inviteToken = null; clearInviteUrl(); return false; }
@@ -1920,12 +2072,14 @@ async function handleInvite(){
   if(inv.kind === 'joueur' && inv.demande_en_attente){
     inviteToken = null; clearInviteUrl();
     await showHome();
-    say('home-msg', `Ta demande pour « ${inv.league_name} » est déjà envoyée. Le capitaine doit l’approuver.`, true);
+    say('home-msg', `Ta demande pour ${inv.saison_nom ? `la saison « ${inv.saison_nom} » de ` : ''}« ${inv.league_name} » est déjà envoyée. Le capitaine ou un assistant doit l’approuver.`, true);
     return true;
   }
   showView('auth');
   if(inv.kind === 'organisateur'){ $('org-fields').classList.toggle('hidden', inv.has_fiche); showOnlyCard('org-card'); return true; }
-  $('join-title').textContent = `Rejoindre « ${inv.league_name} »`;
+  $('join-title').textContent = inv.saison_nom ? `Rejoindre la saison « ${inv.saison_nom} » de « ${inv.league_name} »` : `Rejoindre « ${inv.league_name} »`;
+  // Déjà joueur de la ligue : formulaire court, seulement le statut pour cette saison (cotes gardées)
+  $('join-note').classList.toggle('hidden', !inv.membre_ligue);
   $('j-fiche').classList.toggle('hidden', inv.has_fiche);
   $('j-ratings').classList.toggle('hidden', inv.has_fiche);
   $('j-contact').classList.toggle('hidden', inv.has_fiche);
@@ -2289,7 +2443,8 @@ window.createLeague = async () => {
   openLeague(data.id);
 };
 
-window.openLeague = async id => {
+// saisonId (facultatif) : saison à afficher, p. ex. celle d'un lien d'invitation ; sinon la saison en cours
+window.openLeague = async (id, saisonId) => {
   let l = leagueCache.find(x => x.id===id);
   if(!l){ await loadMyLeagues(); l = leagueCache.find(x => x.id===id); }
   // Super admin : ouverture d'une ligue d'un autre admin (mode soutien, les droits viennent de la base)
@@ -2327,8 +2482,12 @@ window.openLeague = async id => {
   clearInterval(badgeTimer); badgeTimer = setInterval(refreshLeague, 60000);
   updateAccessBadge();
   paAlertes();
+  saisonsLigue = []; currentSaison = null; S.ligue = [];
+  fermerAjoutSaison(); $('as-zone').classList.toggle('hidden', !isStaff());
   showView('league'); showTab('joueurs'); hautDePage();
   $('player-list').innerHTML = '<div class="card muted">Chargement…</div>';
+  await chargerSaisons(saisonId);
+  PA.saisonId = currentSaison ? currentSaison.id : null;
   await loadLeaguePlayers();
   await loadSeances();
   await loadSeancePresences();
@@ -2339,16 +2498,20 @@ window.openLeague = async id => {
 
 /* ---------- Accès (admin de ligue) : liens et demandes ---------- */
 window.createJoinLink = async () => {
-  if(!isStaff()) return;
-  const { error } = await sb.from('invitations').insert({ kind: 'joueur', league_id: currentLeague.id });
+  if(!isStaff() || !currentSaison) return;
+  const { error } = await sb.from('invitations').insert({ kind: 'joueur', league_id: currentLeague.id, saison_id: currentSaison.id });
   if(error) return say('link-msg', 'Erreur : ' + error.message, false);
   say('link-msg', 'Lien créé.', true);
   loadLinks();
 };
+// Liens d'invitation de la saison affichée : un joueur qui l'utilise demande à rejoindre cette saison
 async function loadLinks(){
   if(!isStaff()) return;
+  $('link-titre').textContent = currentSaison ? `Lien d’invitation pour la saison « ${currentSaison.nom} »` : 'Lien d’invitation';
+  $('link-terminee').classList.toggle('hidden', !saisonTerminee(currentSaison));
+  if(!currentSaison){ $('link-list').innerHTML = '<div class="muted">Aucune saison : crée d’abord une saison (Réglages).</div>'; return; }
   const { data, error } = await sb.from('invitations').select('id,token,expires_at,revoked')
-    .eq('league_id', currentLeague.id).eq('kind', 'joueur').order('created_at', { ascending: false });
+    .eq('league_id', currentLeague.id).eq('saison_id', currentSaison.id).eq('kind', 'joueur').order('created_at', { ascending: false });
   if(error) return say('link-msg', 'Erreur : ' + error.message, false);
   $('link-list').innerHTML = data.length ? data.map(i => {
     const active = !i.revoked && new Date(i.expires_at) > new Date();
@@ -2377,13 +2540,15 @@ async function updateAccessBadge(){
 }
 async function loadRequests(){
   if(!isStaff()) return;
-  const { data, error } = await sb.from('join_requests').select('id,statut_demande,players(name,sexe)')
+  // Toutes les demandes de la ligue, chacune avec sa saison
+  const { data, error } = await sb.from('join_requests').select('id,statut_demande,saison_id,players(name,sexe)')
     .eq('league_id', currentLeague.id).eq('etat', 'en_attente').order('created_at');
   if(error) return say('req-msg', 'Erreur : ' + error.message, false);
   updateAccessBadge();
+  const saisonDe = id => (saisonsLigue.find(s => s.id === id) || {}).nom || '';
   $('req-list').innerHTML = data.length ? data.map(r => `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)">
-      <span><b>${esc(r.players?.name || '?')}</b> <span class="muted">${esc(r.players?.sexe || '')} · ${esc(r.statut_demande)}</span></span>
+      <span><b>${esc(r.players?.name || '?')}</b> <span class="muted">${esc(r.players?.sexe || '')} · ${esc(r.statut_demande)}${saisonDe(r.saison_id) ? ' · saison « ' + esc(saisonDe(r.saison_id)) + ' »' : ''}</span></span>
       <span class="row" style="margin:0"><button class="small" onclick="decide('${r.id}','approve_request')">Approuver</button><button class="small btn-del" onclick="decide('${r.id}','refuse_request')">Refuser</button></span>
     </div>`).join('') : '<div class="muted">Aucune demande en attente.</div>';
 }
@@ -2435,36 +2600,67 @@ const enAlerte = (r, auj = aujourdhui()) => resteDu(r) > 0.005 && joursAvant(r.d
 // (plus fort reste), entre les places présentes à sa date. Une place = un joueur et son remplaçant éventuel.
 // parts : [{ id, part, arrivee, depart, mode ('repartir' | 'ligue'), remplace }]
 // Renvoie le total de chaque joueur et la somme absorbée par la ligue (départs « ligue »).
+// Calcul en nombres entiers (cents, parts en centièmes) : exactement le même que la base, sans erreur d'arrondi.
+// Les cents de plus tournent : chaque échéance commence là où la précédente s'est arrêtée (v23).
+// Places présentes à une date : qui paie (le joueur, son remplaçant ou la ligue) et sa part en centièmes
+function poolEcheance(places, d){
+  const pool = [];
+  places.forEach(({ a, b }) => {
+    let qui;
+    if(a.arrivee && d < a.arrivee) qui = 'hors';
+    else if(!a.depart || d < a.depart) qui = a.id;
+    else if(b && d >= (b.arrivee || a.depart)) qui = (!b.depart || d < b.depart) ? b.id : b.mode === 'ligue' ? 'ligue' : 'hors';
+    else qui = a.mode === 'ligue' ? 'ligue' : 'hors';
+    if(qui !== 'hors') pool.push({ place: a.id, q: Math.round(Number(a.part) * 100), qui });
+  });
+  return pool;
+}
+const placesDe = parts => parts.filter(p => !p.remplace).map(a => ({ a, b: parts.find(p => p.remplace === a.id) }));
+const cleEch = (e, auj) => (e.date || auj) + '|' + (e.id || '');
 function dusApercu(echs, parts, auj = aujourdhui()){
   const res = new Map(parts.map(p => [p.id, 0]));
   let ligue = 0;
-  const places = parts.filter(p => !p.remplace).map(a => ({ a, b: parts.find(p => p.remplace === a.id) }));
-  // Rang de chaque échéance (date, puis id) : à reste égal, le cent de plus tourne d'une place à l'autre
-  const cle = e => (e.date || auj) + '|' + (e.id || '');
-  const rangs = [...echs].sort((x, y) => cle(x) < cle(y) ? -1 : cle(x) > cle(y) ? 1 : 0);
-  echs.forEach(e => {
-    const k = rangs.indexOf(e);
+  const parEch = []; // détail de chaque échéance, dans l'ordre : { e, date, montant, par (id → $), ligue }
+  const decal = new Map(); // par part (q) : cents de plus déjà donnés à ce groupe aux échéances précédentes
+  const places = placesDe(parts);
+  // Ordre des échéances (date, puis id), comme dans la base
+  const rangs = [...echs].sort((x, y) => cleEch(x, auj) < cleEch(y, auj) ? -1 : cleEch(x, auj) > cleEch(y, auj) ? 1 : 0);
+  rangs.forEach(e => {
     const d = e.date || auj, M = Math.round(Number(e.montant || 0) * 100);
-    const pool = [];
-    places.forEach(({ a, b }) => {
-      let qui;
-      if(a.arrivee && d < a.arrivee) qui = 'hors';
-      else if(!a.depart || d < a.depart) qui = a.id;
-      else if(b && d >= (b.arrivee || a.depart)) qui = (!b.depart || d < b.depart) ? b.id : b.mode === 'ligue' ? 'ligue' : 'hors';
-      else qui = a.mode === 'ligue' ? 'ligue' : 'hors';
-      if(qui !== 'hors') pool.push({ place: a.id, part: Number(a.part), qui });
-    });
-    const W = pool.reduce((s, x) => s + x.part, 0);
-    if(!(W > 0) || !(M > 0)) return;
-    const np = pool.length;
-    [...pool].sort((x, y) => x.place < y.place ? -1 : 1).forEach((x, i) => { x.tour = (i + np - k % np) % np; });
-    pool.forEach(x => { const v = M * x.part / W; x.c = Math.floor(v + 1e-6); x.r = v - x.c; });
+    const pool = poolEcheance(places, d);
+    const Q = pool.reduce((s, x) => s + x.q, 0);
+    const det = { e, date: e.date || '', montant: M / 100, par: new Map(), ligue: 0 };
+    parEch.push(det);
+    if(!(Q > 0) || !(M > 0)) return;
+    pool.forEach(x => { x.c = Math.floor(M * x.q / Q); x.r = M * x.q - x.c * Q; });
     let n = M - pool.reduce((s, x) => s + x.c, 0);
-    [...pool].sort((x, y) => (y.r - x.r) || (x.tour - y.tour)).forEach(x => { if(n > 0){ x.c++; n--; } });
-    pool.forEach(x => { if(x.qui === 'ligue') ligue += x.c; else res.set(x.qui, res.get(x.qui) + x.c); });
+    // Les places de même part ont le même reste : leurs cents de plus tournent dans le groupe
+    const groupes = new Map();
+    [...pool].sort((x, y) => x.place < y.place ? -1 : 1).forEach(x => { if(!groupes.has(x.q)) groupes.set(x.q, []); groupes.get(x.q).push(x); });
+    groupes.forEach((g, q) => { const off = decal.get(q) || 0; g.forEach((x, i) => { x.tour = (i + g.length - off % g.length) % g.length; }); });
+    [...pool].sort((x, y) => (y.r - x.r) || (y.q - x.q) || (x.tour - y.tour)).forEach(x => { if(n > 0){ x.c++; n--; decal.set(x.q, (decal.get(x.q) || 0) + 1); } });
+    pool.forEach(x => {
+      if(x.qui === 'ligue'){ ligue += x.c; det.ligue += x.c / 100; }
+      else { res.set(x.qui, res.get(x.qui) + x.c); det.par.set(x.qui, x.c / 100); }
+    });
   });
   res.forEach((v, k) => res.set(k, v / 100));
-  return { parJoueur: res, ligue: ligue / 100 };
+  return { parJoueur: res, ligue: ligue / 100, parEch };
+}
+// Montant juste : une échéance se divise exactement entre les places présentes si elle est un multiple de « pas » cents.
+// Au cent près : pas = Q / pgcd des parts ; en dollars ronds pour chacun : 100 fois plus.
+const pgcd = (a, b) => { while(b){ [a, b] = [b, a % b]; } return a; };
+function arrondiJuste(echs, parts, dollars, auj = aujourdhui()){
+  const places = placesDe(parts);
+  return echs.map(e => {
+    const M = Math.round(Number(e.montant || 0) * 100);
+    const pool = poolEcheance(places, e.date || auj);
+    const Q = pool.reduce((s, x) => s + x.q, 0);
+    if(!(Q > 0) || !(M > 0)) return M / 100;
+    const g = pool.reduce((s, x) => pgcd(s, x.q), 0);
+    const pas = (Q / g) * (dollars ? 100 : 1);
+    return Math.ceil(M / pas) * pas / 100;
+  });
 }
 function texteRappel(nom, items, ligue, url){
   const prenom = String(nom || '').trim().split(/\s+/)[0] || '';
@@ -2476,10 +2672,13 @@ function texteRappel(nom, items, ligue, url){
   return `Bonjour ${prenom},\n\nPetit rappel de paiement pour ${ligue} :\n${lignes.join('\n')}\n\nDétails dans Flair Play : ${url}\n\nMerci !`;
 }
 const paSaison = () => PA && PA.saisons.find(s => s.id === PA.saisonId);
+// Saison en cours (couvre aujourd'hui), sinon la prochaine qui commence, sinon la plus récente (comme saison_par_defaut, v23)
 function saisonParDefaut(list){
   const auj = aujourdhui();
   const c = list.find(s => s.date_debut <= auj && auj <= s.date_fin);
-  return (c || list[0] || {}).id || null;
+  const prochaine = list.filter(s => s.date_debut > auj).sort((a, b) => a.date_debut < b.date_debut ? -1 : 1)[0];
+  const recente = [...list].sort((a, b) => a.date_debut > b.date_debut ? -1 : 1)[0];
+  return (c || prochaine || recente || {}).id || null;
 }
 const lienPaiements = () => location.href.split('?')[0].split('#')[0] + '#ligue=' + currentLeague.id + '&onglet=paiements';
 const somme = (arr, f) => arr.reduce((a, x) => a + Number(f(x) || 0), 0);
@@ -2492,7 +2691,7 @@ async function paCharger(){
       .eq('league_id', currentLeague.id).order('date_debut', { ascending: false });
     if(error) return say('pa-msg', 'Erreur de chargement des paiements : ' + error.message, false);
     PA.saisons = data || [];
-    if(!PA.saisons.some(s => s.id === PA.saisonId)) PA.saisonId = saisonParDefaut(PA.saisons);
+    PA.saisonId = currentSaison ? currentSaison.id : null; // la saison affichée (sélecteur de la carte de la ligue)
     await paChargerSaison();
   } else {
     const { data, error } = await sb.rpc('mes_paiements', { p_league: currentLeague.id });
@@ -2506,7 +2705,7 @@ async function paCharger(){
       const { data: inf } = await sb.from('saisons').select('id,info_virement').in('id', PA.saisons.map(x => x.id));
       (inf || []).forEach(x => { const v = PA.saisons.find(y => y.id === x.id); if(v) v.info_virement = x.info_virement; });
     }
-    if(!PA.saisons.some(s => s.id === PA.saisonId)) PA.saisonId = saisonParDefaut(PA.saisons);
+    PA.saisonId = currentSaison ? currentSaison.id : null;
   }
   $('pa-msg').textContent = '';
   paRendre();
@@ -2527,7 +2726,7 @@ async function paChargerSaison(){
   PA.parts = paLireParts(pj.data);
   await paHorsSaison();
 }
-// Matchs proches de la saison mais hors des dates de toutes les saisons, avec des remplaçants confirmés :
+// Matchs de la saison, mais hors de ses dates, avec des remplaçants confirmés :
 // personne ne les paie. Avis au capitaine (Suivi, onglet Remplaçants) pour qu'il ajuste les dates.
 const ymdLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 async function paHorsSaison(){
@@ -2535,9 +2734,7 @@ async function paHorsSaison(){
   const s = paSaison(); if(!s || !Array.isArray(seances) || !seances.length) return;
   const jourDe = se => se.debut ? ymdLocal(new Date(se.debut)) : String(se.date_seance || '').slice(0, 10);
   const decale = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymdLocal(x); };
-  const debut = decale(s.date_debut, -31), fin = decale(s.date_fin, 31);
-  const couvert = j => PA.saisons.some(x => j >= x.date_debut && j <= x.date_fin);
-  const cand = seances.map(se => ({ se, jour: jourDe(se) })).filter(x => x.jour && x.jour >= debut && x.jour <= fin && !couvert(x.jour));
+  const cand = seances.map(se => ({ se, jour: jourDe(se) })).filter(x => x.jour && (x.jour < s.date_debut || x.jour > s.date_fin));
   if(!cand.length) return;
   const ids = cand.map(x => x.se.id);
   const { data, error } = await sb.from('presences').select('seance_id,player_id,place').in('seance_id', ids).eq('place', 'confirme');
@@ -2562,7 +2759,7 @@ function paInfoJoueur(p){
   return t.join(' · ');
 }
 function nomJoueurPa(id){
-  const p = pById(id); if(p) return p.name;
+  const p = pById(id) || (S.ligue || []).find(x => x.id === id); if(p) return p.name;
   const r = PA.suivi.find(x => x.player_id === id);
   return r ? r.name : '?';
 }
@@ -2570,18 +2767,13 @@ function paRendre(){
   if(!PA) return;
   const admin = isAdmin();
   const reglages = admin && PA.vue === 'reglages', aucune = !PA.saisons.length;
-  $('pa-saison-box').classList.toggle('hidden', !reglages && (admin ? aucune : PA.saisons.length < 2));
-  $('pa-saison').classList.toggle('hidden', aucune);
+  // La saison se choisit dans la carte de la ligue ; ici, seulement « Nouvelle saison » (Gestion › Réglages)
+  $('pa-saison-box').classList.toggle('hidden', !reglages);
   $('pa-saison-vide').classList.toggle('hidden', !(reglages && aucune));
-  $('pa-saison-admin').classList.toggle('hidden', !reglages);
-  if(reglages && aucune){ // première saison : formulaire ouvert d'office, sans « Annuler »
-    $('pa-nouvelle').classList.remove('hidden'); $('pa-btn-nouvelle').classList.add('hidden');
+  if(reglages && aucune){ // aucune saison : formulaire ouvert d'office, sans « Annuler »
+    paNouvelle(true);
   }
   $('pa-n-annuler').classList.toggle('hidden', aucune);
-  // Une seule saison par ligue pour l'instant : « Nouvelle saison » grisé (refusé aussi par la base)
-  $('pa-btn-nouvelle').disabled = !aucune;
-  $('pa-nouvelle-note').classList.toggle('hidden', aucune);
-  $('pa-saison').innerHTML = PA.saisons.map(s => `<option value="${s.id}"${s.id === PA.saisonId ? ' selected' : ''}>${esc(s.nom)}${admin && !s.publiee ? ' (brouillon)' : ''}</option>`).join('');
   if(!admin) return rendrePaiementsJoueur();
   if(PA.vue === 'reglages') rendreReglages(); else rendreSuivi();
 }
@@ -2594,20 +2786,14 @@ window.paVue = v => {
 };
 window.paFiltreRetard = () => { PA.filtreRetard = !PA.filtreRetard; PA.ouvert = null; PA.rappel = null; rendreSuivi(); };
 window.paOnglet = o => { PA.onglet = o; PA.ouvert = null; PA.rappel = null; PA.toutOuvert = false; rendreSuivi(); };
-window.paChoisirSaison = async id => {
-  if(!paQuitterOk()){ $('pa-saison').value = PA.saisonId; return; }
-  PA.saisonId = id; PA.ouvert = null; PA.rappel = null; PA.pjOuvert = null;
-  if(isAdmin()) await paChargerSaison();
-  paRendre();
-};
 function pastilleHTML(st){ return `<span class="pa-pastille ${st}">${STATUTS[st]}</span>`; }
 // Une ligne : titre, détail (date, reçu), montant et pastille
 function paLigneHTML(titre, r){
   const st = statutPaiement(r.du, r.recu, r.date_due);
   const j = joursAvant(r.date_due);
   const detail = st === 'rembourser' ? `Payé le ${fmtJour(r.recu_le)}, n’est plus dû : le capitaine te le remboursera`
-    : st === 'paye' ? `Reçu le ${fmtJour(r.recu_le)}`
-    : Number(r.recu) > 0 ? `Reçu ${argent(r.recu)} sur ${argent(r.du)} · dû le ${fmtJour(r.date_due)}`
+    : st === 'paye' ? `Payé le ${fmtJour(r.recu_le)}`
+    : Number(r.recu) > 0 ? `Payé ${argent(r.recu)} sur ${argent(r.du)} · reste ${argent(resteDu(r))}, dû le ${fmtJour(r.date_due)}`
     : st === 'retard' ? `Dû le ${fmtJour(r.date_due)}`
     : j === 0 ? 'Dû aujourd’hui' : st === 'bientot' ? `Dû dans ${j} jour${j > 1 ? 's' : ''}` : `Dû le ${fmtJour(r.date_due)}`;
   return `<div class="pa-ligne"><div class="pa-l-info"><b>${esc(titre)}</b><span class="muted">${esc(detail)}</span></div>
@@ -2615,7 +2801,7 @@ function paLigneHTML(titre, r){
 }
 function rendrePaiementsJoueur(){
   const rows = PA.mes.filter(r => r.saison_id === PA.saisonId);
-  if(!rows.length){ $('pa-contenu').innerHTML = '<div class="card muted">Aucun paiement pour l’instant.</div>'; return; }
+  if(!rows.length){ $('pa-contenu').innerHTML = `<div class="card muted">Aucun paiement pour la saison${currentSaison ? ' « ' + esc(currentSaison.nom) + ' »' : ''}.</div>`; return; }
   const s = paSaison();
   // Payé : seulement ce qui couvre un montant dû ; le surplus (plus dû) est à rembourser
   const du = somme(rows, r => r.du), recu = somme(rows, r => Math.min(Number(r.recu || 0), Number(r.du)));
@@ -2651,7 +2837,7 @@ function rendreSuivi(){
   const auj = aujourdhui();
   const rem = PA.onglet === 'rem';
   const liste = PA.suivi.filter(r => r.genre === (rem ? 'remplacant' : 'regulier'));
-  let h = s.publiee ? '' : `<div class="card pa-note">Brouillon : les joueurs ne voient pas encore cette saison. Publie-la dans Gestion › Réglages.</div>`;
+  let h = s.publiee ? '' : `<div class="card pa-note">Paiements en brouillon : les joueurs ne les voient pas encore. Publie-les dans Gestion › Réglages.</div>`;
   if(PA.flash){ h += `<div class="pa-flash" role="status">${esc(PA.flash)}</div>`; PA.flash = ''; }
   const nv = paRegHorsSaison();
   if(nv.length) h += `<div class="pa-nouveaux">${paAvisNouveaux(nv, '')}<button class="mini" onclick="paVue('reglages')">Réglages</button></div>`;
@@ -2711,6 +2897,9 @@ function rendreSuivi(){
     ordre = ordre.filter(g => g.rang === 0);
     if(!ordre.length) h += `<div class="card muted">Aucun paiement en retard.</div>`;
   }
+  // Aide : comment confirmer un paiement reçu
+  if(ordre.length) h += `<div class="pa-aide-suivi" role="note"><b>Paiement reçu ?</b> Touche ${rem ? 'le match' : 'l’échéance'} du joueur, vérifie le montant et la date, puis «&nbsp;Confirmer la réception&nbsp;».
+    <br><span class="muted">Paiement partiel : entre le montant reçu. Pour corriger, touche de nouveau ${rem ? 'le match' : 'l’échéance'}, puis «&nbsp;Enregistrer&nbsp;» ou «&nbsp;Annuler le paiement&nbsp;».</span></div>`;
   ordre.forEach(({ pid, items }) => {
     const dJ = somme(items, r => r.du), rJ = somme(items, r => r.recu);
     const aRappeler = items.filter(r => enAlerte(r, auj));
@@ -2825,7 +3014,7 @@ function rendreReglages(){
   const s = paSaison();
   if(!s){ $('pa-contenu').innerHTML = ''; return; }
   const totalFixe = Number(s.total) > 0;
-  const h = `<div class="card"><h3>Réglages de la saison ${s.publiee ? '<span class="pill pa-pub">Publiée</span>' : '<span class="pill">Brouillon</span>'}</h3>
+  const h = `<div class="card"><h3>Réglages de la saison ${s.publiee ? '<span class="pill pa-pub">Paiements publiés</span>' : '<span class="pill">Paiements en brouillon</span>'}</h3>
     <label for="pa-s-nom">Nom</label><input id="pa-s-nom" value="${esc(s.nom)}" maxlength="60" oninput="paMarquer()">
     <div class="grid2"><div><label for="pa-s-debut">Début</label><input id="pa-s-debut" type="date" value="${s.date_debut}" oninput="paMarquer()"></div>
     <div><label for="pa-s-fin">Fin</label><input id="pa-s-fin" type="date" value="${s.date_fin}" oninput="paMarquer()"></div></div>
@@ -2841,7 +3030,7 @@ function rendreReglages(){
     </div>
     <label for="pa-s-prix">Prix par match pour un remplaçant ($)</label>
     <input id="pa-s-prix" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(s.prix_remplacant) > 0 ? Number(s.prix_remplacant).toFixed(2) : ''}" oninput="paMarquer()">
-    <div class="muted seance-aide">Facturé automatiquement à chaque remplaçant confirmé à un match de la saison. Rien à ajouter : il apparaît dans Paiements, onglet Remplaçants.</div>
+    <div class="muted seance-aide">Facturé automatiquement à chaque remplaçant confirmé à un match de la saison.<br>Il apparaît dans Paiements, onglet Remplaçants.</div>
     <label for="pa-s-virement">Information pour virement</label>
     <input id="pa-s-virement" type="text" maxlength="200" placeholder="email@example.com ou téléphone" value="${esc(s.info_virement || '')}" data-ref="${esc(s.info_virement || '')}" oninput="paVirementChange()">
     <div id="pa-s-virement2-box" class="hidden">
@@ -2855,27 +3044,31 @@ function rendreReglages(){
     <p class="muted" style="margin-top:0">Montant à recevoir de toute la ligue à chaque date. Chaque joueur en paie sa part.</p>
     <div id="pa-ech-liste"></div>
     <div class="pa-ech-btns"><button class="btn ghost" onclick="paAjouterEch()">+ Ajouter une échéance</button><button class="btn ghost" onclick="paRepartirEch()">Répartir également</button></div>
-    <div id="pa-ech-somme" class="pa-somme"></div></div>
+    <div id="pa-ech-somme" class="pa-somme"></div>
+    <div id="pa-arrondi" class="pa-arrondi hidden" role="status"></div></div>
     <div class="card"><h3>Joueurs de la saison <span class="muted" id="pa-pj-nb">(${PA.parts.length})</span></h3>
-    <p class="muted" style="margin-top:0">Part de 100 % = un joueur complet. Un gardien à 50 % paie la moitié ; le total de la saison reste le même et les autres parts s’ajustent. Un joueur qui quitte ou arrive en cours de saison : touche ✎ pour inscrire la date. Les remplaçants n’y sont pas : ils paient chaque match où ils sont confirmés, au prix fixé plus haut.</p>
+    <p class="muted" style="margin-top:0">Part de 100 % = un joueur complet. Un gardien à 50 % paie la moitié ; le total de la saison reste le même et les autres parts s’ajustent.<br>Un joueur qui quitte ou arrive en cours de saison : touche ✎ pour inscrire la date. Les remplaçants n’y sont pas : ils paient chaque match où ils sont confirmés, au prix fixé plus haut.</p>
     <div id="pa-nouveaux"></div>
     <div id="pa-pj-liste"></div>
     <div id="pa-pj-ligue" class="pa-pj-ligue hidden"></div>
     <div class="pa-ajout"><select id="pa-ajout" aria-label="Joueur à ajouter"></select><button class="small" onclick="paAjouterJoueur()">Ajouter</button></div>
     <div id="pa-pj-msg" class="msg"></div></div>
+    <div class="card"><h3>Aperçu des paiements</h3>
+    <p class="muted" style="margin-top:0">Ce que chaque joueur paiera à chaque échéance, selon les réglages de cette page. L’aperçu suit chaque changement, avant même l’enregistrement.</p>
+    <div id="pa-apercu"></div></div>
     <div id="pa-modifie" class="pa-modifie hidden" role="status">Modifications non enregistrées</div>
     <button class="btn" id="pa-btn-enr" style="width:100%;margin-bottom:4px" onclick="paEnregistrer()">Enregistrer la saison</button>
     <div class="muted pa-aide">Enregistre toute la page : réglages, échéances et joueurs. ${s.publiee
       ? 'La saison est publiée : les joueurs verront les changements dès l’enregistrement.'
-      : 'La saison reste un brouillon : les joueurs ne voient rien tant qu’elle n’est pas publiée.'}</div>
+      : 'Les paiements restent un brouillon : les joueurs ne les voient pas tant qu’ils ne sont pas publiés.'}</div>
     <div id="pa-s-msg" class="msg" style="margin-bottom:12px"></div>
     <div class="card"><h3>Publication</h3>
     <p class="muted" style="margin-top:0">${s.publiee
-      ? 'Publiée : chaque joueur voit ses montants et reçoit une alerte 2 semaines avant chaque échéance. « Retirer la publication » cache de nouveau la saison aux joueurs.'
-      : 'Brouillon : les joueurs ne voient rien. « Publier la saison » enregistre aussi toute la page, puis chaque joueur voit ses montants et reçoit une alerte 2 semaines avant chaque échéance. Possible quand la somme des échéances égale le total.'}</p>
+      ? 'Publiée : chaque joueur voit ses montants et reçoit une alerte 2 semaines avant chaque échéance. « Retirer la publication » cache de nouveau les paiements aux joueurs.'
+      : 'Brouillon : les joueurs voient la saison, ses matchs et ses joueurs, mais pas les paiements. « Publier la saison » enregistre aussi toute la page, puis chaque joueur voit ses montants et reçoit une alerte 2 semaines avant chaque échéance. Possible quand la somme des échéances égale le total.'}</p>
     <div class="actions">${s.publiee
       ? '<button class="small ghost" onclick="paPublier(false)">Retirer la publication</button>'
-      : '<button class="btn btn-vert" id="pa-btn-pub" onclick="paPublier(true)">Publier la saison</button><button class="small btn-del" onclick="paSupprimerBrouillon()">Supprimer le brouillon</button>'}</div>
+      : '<button class="btn btn-vert" id="pa-btn-pub" onclick="paPublier(true)">Publier la saison</button><button class="small btn-del" onclick="paSupprimerBrouillon()">Supprimer la saison</button>'}</div>
     <div id="pa-p-msg" class="msg"></div></div>`;
   $('pa-contenu').innerHTML = h;
   paRendreEcheances(); paRendreParts();
@@ -2924,7 +3117,7 @@ function paRendreEcheances(){
       <button class="mini rouge" onclick="paRetirerEch(${i})" aria-label="Retirer l’échéance ${i + 1}">×</button></div>`).join('')
     : '<div class="muted" style="margin-bottom:8px">Aucune échéance.</div>';
 }
-// Réguliers de la ligue absents de la saison (p. ex. arrivés après sa création) : avis au capitaine.
+// Réguliers de la saison sans part dans ses paiements (p. ex. retirés des paiements) : avis au capitaine.
 // Rien pour une saison terminée.
 function paRegHorsSaison(){
   const s = paSaison(); if(!s || s.date_fin < aujourdhui()) return [];
@@ -2933,23 +3126,27 @@ function paRegHorsSaison(){
 }
 function paAvisNouveaux(nv, suite){
   const un = nv.length === 1;
-  return `<span>${un ? 'Un régulier de la ligue n’est pas dans cette saison' : nv.length + ' réguliers de la ligue ne sont pas dans cette saison'} : <b>${nv.map(p => esc(p.name)).join(', ')}</b>. ${un ? 'Il ne paie' : 'Ils ne paient'} rien tant qu’${un ? 'il n’est pas ajouté' : 'ils ne sont pas ajoutés'}. ${suite}</span>`;
+  return `<span>${un ? 'Un régulier de la saison n’a pas de part dans ses paiements' : nv.length + ' réguliers de la saison n’ont pas de part dans ses paiements'} : <b>${nv.map(p => esc(p.name)).join(', ')}</b>. ${un ? 'Il ne paie' : 'Ils ne paient'} rien tant qu’${un ? 'il n’est pas ajouté' : 'ils ne sont pas ajoutés'}. ${suite}</span>`;
 }
-// Joueurs de la ligue qui ne sont pas dans la saison (pour Ajouter et pour un remplacement)
+// Réguliers de la saison sans part dans les paiements (pour Ajouter et pour un remplacement)
 // Seulement les réguliers : un remplaçant ne fait pas partie de la saison, il paie chaque match où il est confirmé
 function paJoueursHorsSaison(){
   const dedans = new Set(PA.parts.map(p => p.id));
   return S.players.filter(p => statutOf(p) === 'Régulier' && !dedans.has(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 }
 const paOptionsJoueurs = (liste, vide) => `<option value="">${vide}</option>` + liste.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-function paRendreParts(){
-  // Ordre alphabétique, chaque remplaçant juste sous le joueur qu'il remplace
+// Ordre alphabétique, chaque remplaçant juste sous le joueur qu'il remplace
+function paOrdreParts(){
   const tri = (a, b) => nomJoueurPa(a.id).localeCompare(nomJoueurPa(b.id), 'fr');
   const liste = [];
   PA.parts.filter(p => !p.remplace).sort(tri).forEach(a => {
     liste.push(a);
     const b = PA.parts.find(x => x.remplace === a.id); if(b) liste.push(b);
   });
+  return liste;
+}
+function paRendreParts(){
+  const liste = paOrdreParts();
   const choix = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
   $('pa-pj-liste').innerHTML = liste.length ? liste.map(p => {
     const nom = esc(nomJoueurPa(p.id));
@@ -2968,7 +3165,7 @@ function paRendreParts(){
   $('pa-nouveaux').innerHTML = nv.length ? `<div class="pa-nouveaux">${paAvisNouveaux(nv, `Ajoute-${nv.length === 1 ? 'le' : 'les'} (paiements à partir d’aujourd’hui) ou, s’il remplace un joueur parti, touche ✎ sur le joueur parti.`)}
     <button class="mini" onclick="paAjouterNouveaux()">Ajouter</button></div>` : '';
   const autres = paJoueursHorsSaison();
-  $('pa-ajout').innerHTML = autres.length ? paOptionsJoueurs(autres, 'Ajouter un régulier de la ligue…') : '<option value="">Tous les réguliers de la ligue y sont</option>';
+  $('pa-ajout').innerHTML = autres.length ? paOptionsJoueurs(autres, 'Ajouter un régulier de la saison…') : '<option value="">Tous les réguliers de la saison y sont</option>';
   if($('pa-pj-nb')) $('pa-pj-nb').textContent = `(${PA.parts.length})`;
 }
 // Fiche d'un joueur dans la saison : arrivée, départ (et ce qui arrive à sa part), retrait
@@ -2991,9 +3188,9 @@ function paJoueurEditHTML(p){
     <div id="pa-j-remp" class="${mode === 'remplace' && p.depart ? '' : 'hidden'}">${b
       ? `<p class="muted">Part reprise par <b>${esc(nomJoueurPa(b.id))}</b> depuis le ${fmtJour(b.arrivee)}. Pour changer, touche ✎ sur sa ligne et retire-le de la saison.</p>`
       : `<label for="pa-j-qui">Nouveau joueur</label>
-        <select id="pa-j-qui">${libres.length ? paOptionsJoueurs(libres, 'Choisis un régulier de la ligue…') : '<option value="">Aucun régulier de la ligue hors de la saison</option>'}</select>
+        <select id="pa-j-qui">${libres.length ? paOptionsJoueurs(libres, 'Choisis un régulier de la saison…') : '<option value="">Aucun régulier de la saison sans part</option>'}</select>
         <label for="pa-j-qui-date">Il reprend la part le</label><input id="pa-j-qui-date" type="date" value="${p.depart || ''}">
-        <div class="muted seance-aide">Par défaut, le jour du départ. Le nouveau joueur doit d’abord être inscrit comme régulier dans la ligue (onglet Joueurs).</div>`}</div>
+        <div class="muted seance-aide">Par défaut, le jour du départ. Le nouveau joueur doit d’abord être inscrit comme régulier dans la saison (onglet Joueurs).</div>`}</div>
     <div class="actions"><button class="btn" onclick="paAppliquerJoueur('${p.id}')">Appliquer</button>
       <button class="small ghost" onclick="paModifierJoueur(null)">Fermer</button></div>
     <div id="pa-j-msg" class="msg"></div>
@@ -3044,12 +3241,87 @@ window.paMajCalculs = () => {
   el.innerHTML = `Réparti : <b>${argent(sEch)}</b> sur ${argent(total)}${juste ? ' ✓' : total > 0 ? ` · ${sEch < total ? 'il manque ' + argent(total - sEch) : 'trop de ' + argent(sEch - total)}` : ''}`;
   // Sans échéance, aperçu sur le total entier
   const echs = PA.echBrouillon.length ? PA.echBrouillon : (total > 0 ? [{ date: '', montant: total }] : []);
-  const { parJoueur, ligue } = dusApercu(echs, PA.parts);
+  const { parJoueur, ligue, parEch } = dusApercu(echs, PA.parts);
   document.querySelectorAll('[data-mt]').forEach(x => { x.textContent = argent(parJoueur.get(x.dataset.mt)); });
+  const ecarts = PA.echBrouillon.length ? paEcarts(parJoueur) : [];
+  paRendreApercu(PA.echBrouillon.length ? parEch : [], parJoueur, ligue, ecarts);
   const nc = $('pa-pj-ligue');
   if(nc){ nc.classList.toggle('hidden', !(ligue > 0)); nc.textContent = `Absorbé par la ligue (départs sans reprise) : ${argent(ligue)} que personne ne paie.`; }
   if($('pa-btn-pub')) $('pa-btn-pub').disabled = !juste;
+  paRendreArrondi(juste, ecarts);
   paMarquer();
+};
+// Aperçu des paiements : un joueur par ligne, une échéance par colonne (même calcul que la base).
+// « — » : le joueur ne paie pas cette échéance (pas encore arrivé, ou parti).
+// Joueurs de même part, là toute la saison, dont les totaux diffèrent (cents qui ne se divisent pas) :
+// [{ part, peu: [ids] (le plus petit groupe, nommé), mtPeu, mtAutres }]
+function paEcarts(parJoueur){
+  const groupes = new Map();
+  PA.parts.filter(p => !p.remplace && !p.arrivee && !p.depart && !PA.parts.some(x => x.remplace === p.id)).forEach(p => {
+    const q = Math.round(Number(p.part) * 100); if(!(q > 0)) return;
+    if(!groupes.has(q)) groupes.set(q, []); groupes.get(q).push(p.id);
+  });
+  const res = [];
+  groupes.forEach((ids, q) => {
+    const mts = ids.map(id => Math.round((parJoueur.get(id) || 0) * 100));
+    const haut = Math.max(...mts), bas = Math.min(...mts);
+    if(haut === bas) return;
+    const hauts = ids.filter((id, i) => mts[i] === haut), autres = ids.filter((id, i) => mts[i] !== haut);
+    const nommerHauts = hauts.length <= autres.length;
+    const peu = nommerHauts ? hauts : autres;
+    const mtPeu = nommerHauts ? haut : bas, mtAutres = nommerHauts ? (autres.every(id => Math.round(parJoueur.get(id) * 100) === bas) ? bas : null) : haut;
+    res.push({ part: q / 100, peu, mtPeu: mtPeu / 100, mtAutres: mtAutres === null ? null : mtAutres / 100 });
+  });
+  return res;
+}
+function paRendreApercu(parEch, parJoueur, ligue, ecarts = []){
+  const marques = new Set(ecarts.flatMap(g => g.peu));
+  const box = $('pa-apercu'); if(!box) return;
+  const liste = paOrdreParts();
+  if(!parEch.length || !liste.length){
+    box.innerHTML = `<div class="muted">${!liste.length ? 'Aucun joueur dans cette saison.' : 'Ajoute au moins une échéance pour voir ce que chacun paiera à chaque versement.'}</div>`;
+    return;
+  }
+  const cell = v => v === undefined ? '<td class="muted">—</td>' : `<td>${argent(v)}</td>`;
+  const tete = parEch.map((d, i) => `<th scope="col">${d.date ? esc(fmtJour(d.date)) : `Échéance ${i + 1}`}<small>${argent(d.montant)}</small></th>`).join('');
+  const lignes = liste.map(p => `<tr${p.remplace ? ' class="remp"' : ''}><th scope="row">${p.remplace ? '↳ ' : ''}${esc(nomJoueurPa(p.id))}${p.part !== 1 && !p.remplace ? ` <small class="muted">${Math.round(p.part * 100)} %</small>` : ''}</th>
+    ${parEch.map(d => cell(d.par.get(p.id))).join('')}<td class="pa-ap-tot${marques.has(p.id) ? ' pa-ap-ecart' : ''}"${marques.has(p.id) ? ' title="Total différent des autres joueurs de même part"' : ''}>${argent(parJoueur.get(p.id))}</td></tr>`).join('');
+  const ligneLigue = ligue > 0 ? `<tr class="pa-ap-ligue"><th scope="row">Absorbé par la ligue <small class="muted">personne ne paie</small></th>${parEch.map(d => d.ligue > 0 ? `<td>${argent(d.ligue)}</td>` : '<td class="muted">—</td>').join('')}<td class="pa-ap-tot">${argent(ligue)}</td></tr>` : '';
+  const recu = parEch.map(d => Math.round(somme([...d.par.values()], v => v) * 100) / 100);
+  const pied = `<tr><th scope="row">Reçu par la ligue</th>${recu.map(v => `<td>${argent(v)}</td>`).join('')}<td class="pa-ap-tot">${argent(somme(recu, v => v))}</td></tr>`;
+  box.innerHTML = `<div class="pa-apercu-wrap" tabindex="0" role="region" aria-label="Aperçu des paiements par échéance">
+    <table class="pa-apercu"><thead><tr><th scope="col">Joueur</th>${tete}<th scope="col">Total</th></tr></thead>
+    <tbody>${lignes}${ligneLigue}</tbody><tfoot>${pied}</tfoot></table></div>
+    ${parEch.length > 2 ? '<div class="muted pa-apercu-aide">Glisse le tableau de côté pour voir toutes les échéances.</div>' : ''}`;
+}
+// Échéances qui ne se divisent pas exactement : on propose un total un peu plus haut pour des montants justes
+function paRendreArrondi(juste, ecarts = []){
+  const box = $('pa-arrondi'); if(!box) return;
+  const echs = PA.echBrouillon, cacher = () => { box.innerHTML = ''; box.classList.add('hidden'); };
+  if(!juste || !echs.length || echs.some(e => !e.date || !(Number(e.montant) > 0))) return cacher();
+  const total = Math.round(somme(echs, e => e.montant) * 100) / 100;
+  const cent = arrondiJuste(echs, PA.parts, false), dol = arrondiJuste(echs, PA.parts, true);
+  const tot = arr => Math.round(arr.reduce((s, v) => s + v, 0) * 100) / 100;
+  if(tot(cent) === total) return cacher(); // déjà juste
+  const bouton = (arr, dollars, titre) => `<button class="mini" onclick="paAppliquerArrondi(${dollars})">${titre} : ${argent(tot(arr))} <span class="muted">(+${argent(tot(arr) - total)})</span></button>`;
+  const noms = ids => { const n = ids.map(id => esc(nomJoueurPa(id))); return n.length > 1 ? n.slice(0, -1).join(', ') + ' et ' + n[n.length - 1] : n[0]; };
+  const pct = part => part === 1 ? '' : ` à ${Math.round(part * 100)} %`;
+  const phrases = ecarts.map(g => `<b>${noms(g.peu)}</b> ${g.peu.length > 1 ? 'paient' : 'paie'} <b>${argent(g.mtPeu)}</b>${g.mtAutres !== null ? `, les autres joueurs${pct(g.part)} ${argent(g.mtAutres)}` : ''}.`);
+  box.innerHTML = (ecarts.length
+    ? `<div><b>Totaux pas tout à fait égaux.</b> Sur la saison, ${phrases.join(' ')} Les cents de chaque échéance ne se divisent pas exactement entre les joueurs. Pour que chacun paie exactement la même chose, augmente un peu le total :</div>`
+    : `<div><b>Totaux égaux ✓</b>, mais certains versements varient de 1 ¢ d’une échéance à l’autre (à tour de rôle). Pour des versements tous identiques, tu peux augmenter un peu le total :</div>`)
+    + `<div class="pa-arrondi-btns">${bouton(cent, false, 'Au cent près')}${tot(dol) !== tot(cent) ? bouton(dol, true, 'En dollars ronds') : ''}</div>`;
+  box.classList.remove('hidden');
+}
+window.paAppliquerArrondi = dollars => {
+  if(!isAdmin()) return;
+  const nouv = arrondiJuste(PA.echBrouillon, PA.parts, dollars);
+  const t = Math.round(nouv.reduce((s, v) => s + v, 0) * 100) / 100, avant = paTotalSaisi();
+  if(!confirm(`Passer le total de la saison de ${argent(avant)} à ${argent(t)} ?\n\nChaque échéance est ajustée pour que chaque joueur paie exactement sa part${dollars ? ', en dollars ronds' : ''}.`)) return;
+  PA.echBrouillon.forEach((e, i) => { e.montant = nouv[i]; });
+  $('pa-s-total').value = t.toFixed(2);
+  paRendreEcheances(); paMajCalculs();
+  say('pa-s-msg', `Total ajusté à ${argent(t)} (+${argent(t - avant)}) : chaque joueur paie exactement sa part. Appuie sur « Enregistrer la saison » pour confirmer.`, true);
 };
 window.paEch = (i, champ, v) => { PA.echBrouillon[i][champ] = champ === 'montant' ? Number(v) : v; paMajCalculs(); };
 window.paAjouterEch = () => { PA.echBrouillon.push({ date: '', montant: 0 }); paRendreEcheances(); paMajCalculs(); };
@@ -3097,7 +3369,8 @@ async function paEnregistrerReglages(){
 window.paEnregistrer = async () => {
   if(!isAdmin() || !(await paEnregistrerReglages())) return;
   await paCharger();
-  say('pa-s-msg', paSaison()?.publiee ? 'Saison enregistrée : les joueurs voient les changements.' : 'Saison enregistrée. Elle est toujours un brouillon.', true);
+  await paSyncSaisons();
+  say('pa-s-msg', paSaison()?.publiee ? 'Saison enregistrée : les joueurs voient les changements.' : 'Saison enregistrée. Ses paiements sont toujours un brouillon.', true);
   paAlertes();
 };
 window.paPublier = async oui => {
@@ -3105,41 +3378,57 @@ window.paPublier = async oui => {
   if(oui && !(await paEnregistrerReglages())) return;
   const { error } = await sb.rpc('publier_saison', { p_saison: PA.saisonId, p_publiee: oui });
   await paCharger();
+  await paSyncSaisons();
   if(error) return say('pa-p-msg', 'Erreur : ' + error.message, false);
-  say('pa-p-msg', oui ? 'Saison publiée : les joueurs voient leurs paiements.' : 'Publication retirée : les joueurs ne voient plus cette saison.', true);
+  say('pa-p-msg', oui ? 'Saison publiée : les joueurs voient leurs paiements.' : 'Publication retirée : les joueurs ne voient plus les paiements de cette saison.', true);
   paAlertes();
 };
 // Formulaire « Nouvelle saison » dans la boîte Saison (même modèle que « + Nouveau match »)
+// Reprise : les joueurs de la saison affichée, à cocher, avec leur statut (modifiable) dans la nouvelle saison
 window.paNouvelle = open => {
-  if(open && PA && PA.saisons.length) return; // fonction à venir
   $('pa-nouvelle').classList.toggle('hidden', !open);
   $('pa-btn-nouvelle').classList.toggle('hidden', open);
   if(open){
     $('pa-n-nom').value = ''; $('pa-n-debut').value = ''; $('pa-n-fin').value = '';
     $('pa-n-msg').textContent = '';
+    const liste = [...S.players].sort((a, b) => (statutOf(a) === statutOf(b) ? 0 : statutOf(a) === 'Régulier' ? -1 : 1) || a.name.localeCompare(b.name, 'fr'));
+    $('pa-n-reprise').classList.toggle('hidden', !liste.length);
+    $('pa-n-reprise-titre').textContent = currentSaison ? `Reprendre des joueurs de « ${currentSaison.nom} »` : 'Reprendre des joueurs';
+    $('pa-n-liste').innerHTML = liste.map(p => `<label class="as-ligne"><input type="checkbox" value="${p.id}"><span>${esc(p.name)}</span>
+      <select aria-label="Statut de ${esc(p.name)} dans la nouvelle saison"><option value="Régulier"${statutOf(p) === 'Régulier' ? ' selected' : ''}>Régulier</option><option value="Remplaçant"${statutOf(p) === 'Remplaçant' ? ' selected' : ''}>Remplaçant</option></select></label>`).join('');
     $('pa-n-nom').focus();
   }
 };
+window.paRepriseTous = oui => { document.querySelectorAll('#pa-n-liste input[type=checkbox]').forEach(c => { c.checked = oui; }); };
+// Après un changement de nom, de dates ou de publication : sélecteur de saison à jour
+async function paSyncSaisons(){
+  await chargerSaisons(currentSaison && currentSaison.id);
+}
 window.paCreerSaison = async () => {
   if(!isAdmin()) return;
   const nom = $('pa-n-nom').value.trim(), debut = $('pa-n-debut').value, fin = $('pa-n-fin').value;
   if(!nom) return say('pa-n-msg', 'Entre le nom de la saison.', false);
   if(!debut || !fin || fin < debut) return say('pa-n-msg', 'Vérifie les dates de début et de fin.', false);
   if(!paQuitterOk()) return;
-  const { data, error } = await sb.rpc('creer_saison', { p_league: currentLeague.id, p_nom: nom, p_debut: debut, p_fin: fin });
+  const reprendre = [...document.querySelectorAll('#pa-n-liste .as-ligne')].filter(l => l.querySelector('input').checked)
+    .map(l => ({ player_id: l.querySelector('input').value, statut: l.querySelector('select').value }));
+  const { data, error } = await sb.rpc('creer_saison', { p_league: currentLeague.id, p_nom: nom, p_debut: debut, p_fin: fin, p_reprendre: reprendre });
   if(error) return say('pa-n-msg', 'Erreur : ' + error.message, false);
-  PA.saisonId = data; PA.vue = 'reglages';
+  PA.vue = 'reglages';
   paNouvelle(false);
-  await paCharger();
-  say('pa-s-msg', 'Saison créée. Entre le total et les échéances.', true);
+  // Bascule vers la nouvelle saison (effectif, matchs, paiements)
+  await chargerSaisons(data);
+  await rechargerSaison();
+  say('pa-s-msg', `Saison « ${nom} » créée${reprendre.length ? ` avec ${reprendre.length} joueur${reprendre.length > 1 ? 's' : ''} repris` : ''}. Pour les paiements, entre le total et les échéances. Pour inviter d’autres joueurs : Gestion › Accès.`, true);
 };
 window.paSupprimerBrouillon = async () => {
   const s = paSaison(); if(!s || s.publiee) return;
-  if(!confirm(`Supprimer le brouillon « ${s.nom} » ? Ses échéances et ses parts seront effacées.`)) return;
+  if(saisonsLigue.length < 2) return say('pa-p-msg', 'C’est la seule saison de la ligue : elle ne peut pas être supprimée.', false);
+  if(!confirm(`Supprimer la saison « ${s.nom} » ? Son effectif, ses échéances et ses parts seront effacés.`)) return;
   const { data, error } = await sb.from('saisons').delete().eq('id', s.id).select('id');
-  if(error || !data || !data.length) return say('pa-p-msg', 'Suppression impossible' + (error ? ' : ' + error.message : ' : un paiement est déjà inscrit.'), false);
-  PA.saisonId = null;
-  await paCharger();
+  if(error || !data || !data.length) return say('pa-p-msg', 'Suppression impossible' + (error ? ' : ' + error.message : ' : la saison a déjà des matchs ou un paiement inscrit.'), false);
+  await chargerSaisons();
+  await rechargerSaison();
 };
 // Joueurs de la saison : changements dans le brouillon, enregistrés avec « Enregistrer la saison »
 window.paPart = (pid, v) => {

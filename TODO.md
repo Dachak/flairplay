@@ -19,16 +19,15 @@ Faite le 2026-12-10 : GitHub Pages sur `https://flairplay.dweb.ca` (HTTPS), DNS 
 
 ## Fonctions futures
 
-- **Équipes régulières** (priorité 2 de la feuille de route) : garder les mêmes équipes toutes les semaines (mêmes joueurs, même nom), et ne les ajuster que selon les absences et les remplaçants confirmés, au lieu de les générer à chaque match. À penser avec le chantier des saisons (équipes propres à chaque saison).
+- **Équipes régulières** (priorité 2 de la feuille de route) : garder les mêmes équipes toutes les semaines (mêmes joueurs, même nom), et ne les ajuster que selon les absences et les remplaçants confirmés, au lieu de les générer à chaque match. Les équipes seraient propres à chaque saison (saisons livrées, v23).
 - Page publique des équipes (lecture seule, sans connexion).
 - Chanson de célébration et annonceur maison.
-- **Saisons pour toute l'app** (prochain gros changement, dans sa propre PR) : une ligue a plusieurs saisons (p. ex. hiver, été), et chaque saison a ses propres données : joueurs réguliers et remplaçants, matchs et présences, statistiques, paiements. Il faudra choisir la saison affichée, passer d'une saison à l'autre, et prévoir le passage des données actuelles vers une première saison. En attendant, Paiements ne permet qu'une saison par ligue (« Nouvelle saison » est grisé, « Fonction à venir », et la base refuse une deuxième saison).
+- **Saisons, suite** (les saisons v23 sont livrées) : statut d'un joueur qui change en cours de saison (p. ex. Remplaçant devenu Régulier : sa part de paiement est ajoutée, mais l'inverse se règle à la main dans Réglages) ; exporter aussi les paiements de chaque saison.
 - **Paiements, suite** (la section Paiements v21 est livrée) :
-  - inclure saisons, échéances, parts et paiements dans l'export et la restauration du super admin ;
+  - inclure échéances, parts et paiements dans l'export et la restauration du super admin (saisons et effectifs : faits en v23) ;
   - rappel automatique par courriel (Resend, Edge Function) : à faire seulement avec l'accord de David, car le courriel du joueur passerait par un service externe (règle 2) ;
   - notification Web Push 2 semaines avant une échéance (avec les notifications ci-dessous) ;
-  - donner aux assistants le suivi des paiements, si David le souhaite ;
-  - plusieurs saisons de paiements par ligue (avec le chantier « Saisons pour toute l'app »).
+  - donner aux assistants le suivi des paiements, si David le souhaite.
 - Logos vers Supabase Storage, avec une limite de taille.
 - Temps réel.
 - Plusieurs équipes par séance.
