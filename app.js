@@ -683,12 +683,17 @@ window.ouvrirAjoutSaison = open => {
   if(!autres.length) open = false; // aucun joueur de la ligue à ajouter : ni formulaire ni bouton
   $('as-box').classList.toggle('hidden', !open);
   $('btn-ajout-saison').classList.toggle('hidden', !!open || !autres.length);
+  majZoneAjoutSaison();
   if(!open) return;
   $('as-liste').innerHTML = autres.map(p => `<label class="as-ligne"><input type="checkbox" value="${p.id}"><span>${esc(p.name)}</span>
     <select aria-label="Statut de ${esc(p.name)}"><option value="Régulier">Régulier</option><option value="Remplaçant">Remplaçant</option></select></label>`).join('');
   $('as-titre').textContent = `Ajouter à la saison « ${currentSaison ? currentSaison.nom : ''} »`;
   $('as-msg').textContent = '';
 };
+// Zone cachée quand elle n'a rien à montrer (sinon sa marge négative colle le tri au bouton « + Ajouter un joueur »)
+function majZoneAjoutSaison(){
+  $('as-zone').classList.toggle('hidden', !isStaff() || ($('as-box').classList.contains('hidden') && $('btn-ajout-saison').classList.contains('hidden')));
+}
 function fermerAjoutSaison(){ if($('as-box')) ouvrirAjoutSaison(false); }
 window.ajouterASaison = async () => {
   if(!isStaff() || !currentSaison) return;
@@ -721,7 +726,7 @@ function sortPlayers(arr){
 }
 function renderPlayers(){
   // « + Ajouter un joueur de la ligue à cette saison » : seulement s'il reste des joueurs de la ligue hors de la saison
-  if($('as-box') && $('as-box').classList.contains('hidden')) $('btn-ajout-saison').classList.toggle('hidden', !joueursHorsSaisonAffichee().length);
+  if($('as-box') && $('as-box').classList.contains('hidden')){ $('btn-ajout-saison').classList.toggle('hidden', !joueursHorsSaisonAffichee().length); majZoneAjoutSaison(); }
   const nReg = S.players.filter(p=>statutOf(p)==='Régulier').length;
   const nRem = S.players.filter(p=>statutOf(p)==='Remplaçant').length;
   $('seg-reg').textContent = 'Réguliers (' + nReg + ')';
