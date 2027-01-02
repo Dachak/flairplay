@@ -303,6 +303,12 @@ function isAdmin(){ return !!(currentLeague && currentLeague.role === 'admin'); 
 function isStaff(){ return !!(currentLeague && (currentLeague.role === 'admin' || currentLeague.role === 'sous_admin')); }
 // Cotes, forces et faiblesses : visibles seulement par le capitaine, les assistants et le super admin (règle aussi imposée par la base, v19)
 function voitCotes(){ return isStaff() || isSuperAdmin; }
+// Numéro de chandail (v25) : propre à la ligue, vu par tous les membres. null si aucun.
+function numeroOf(id){
+  const p = pById(id) || (S.ligue || []).find(x => x.id === id);
+  return p && p.numero != null ? p.numero : null;
+}
+function numHTML(n){ return n == null ? '' : `<span class="num-chandail">#${n}</span>`; }
 // Remet les équipes en cohérence avec les joueurs chargés
 function applyTeamsFix(){
   const fix = arr => (arr||[]).map(x => typeof x==='string' ? {id:x, role:firstRole(x)} : x).filter(x=>pById(x.id));
@@ -324,16 +330,17 @@ async function loadLeaguePlayers(){
     S.players = (r1.data || []).map(r => ({
       id: r.player_id, name: r.name, sexe: r.sexe, statut: r.statut,
       ratings: Object.fromEntries((r.positions || []).map(pos => [pos, null])), forces: [], faiblesses: [],
-      createdAt: new Date(r.created_at).getTime(), userId: null, role: r.role
+      createdAt: new Date(r.created_at).getTime(), userId: null, role: r.role, numero: r.numero ?? null
     }));
-    S.ligue = (r2.data || []).map(r => ({ id: r.player_id, name: r.name }));
+    S.ligue = (r2.data || []).map(r => ({ id: r.player_id, name: r.name, numero: r.numero ?? null }));
     applyTeamsFix();
     $('lp-msg').textContent = '';
     return true;
   }
   const [r1, r2] = await Promise.all([
+    // « * » : le numéro de chandail (v25) est lu s'il existe, sans erreur avant l'exécution de la v25
     sb.from('league_players')
-      .select('player_id, statut, ratings, forces, faiblesses, players(name, sexe, created_at, user_id)')
+      .select('*, players(name, sexe, created_at, user_id)')
       .eq('league_id', currentLeague.id),
     sb.from('saison_membres').select('player_id,statut').eq('saison_id', currentSaison.id)
   ]);
@@ -343,7 +350,7 @@ async function loadLeaguePlayers(){
   S.ligue = r1.data.filter(r => r.players).map(r => ({
     id: r.player_id, name: r.players.name, sexe: r.players.sexe, statut: statuts.get(r.player_id) || null,
     ratings: r.ratings || {}, forces: r.forces || [], faiblesses: r.faiblesses || [],
-    createdAt: new Date(r.players.created_at).getTime(), userId: r.players.user_id
+    createdAt: new Date(r.players.created_at).getTime(), userId: r.players.user_id, numero: r.numero ?? null
   }));
   S.players = S.ligue.filter(p => p.statut);
   const { data: mem } = await sb.from('league_members').select('user_id,role').eq('league_id', currentLeague.id);
@@ -567,7 +574,7 @@ function resetForm(){
   editingId = null;
   formSel = {forces:[], faiblesses:[]};
   renderTraitPickers();
-  $('f-name').value=''; $('f-sexe').value='Homme'; $('f-statut').value=''; $('f-forces').value=''; $('f-faiblesses').value='';
+  $('f-name').value=''; $('f-sexe').value='Homme'; $('f-statut').value=''; $('f-numero').value=''; $('f-forces').value=''; $('f-faiblesses').value='';
   setIdentiteVerrouillee(false);
   setPosForm({});
   if($('f-ligue-box')) $('f-ligue-box').classList.add('hidden');
@@ -596,23 +603,30 @@ $('f-save').onclick = async () => {
   const ratings = {};
   POS.forEach(pos => { if($('chk-'+pos).checked) ratings[pos] = $('r-'+pos).value; });
   if(!Object.keys(ratings).length){ $('f-msg').textContent = 'Coche au moins une position avant d’enregistrer.'; return; }
+  const numTxt = $('f-numero').value.trim();
+  const numero = numTxt === '' ? null : Number(numTxt);
+  if(numero !== null && !(Number.isInteger(numero) && numero >= 0 && numero <= 99)){
+    $('f-msg').textContent = 'Le numéro de chandail doit être un nombre entier de 0 à 99, ou rester vide.'; $('f-numero').focus(); return;
+  }
   const sexe = $('f-sexe').value, statut = $('f-statut').value;
   const forces = [...formSel.forces], faiblesses = [...formSel.faiblesses];
   $('f-msg').textContent = 'Enregistrement…';
   let err = null;
   if(!currentSaison){ $('f-msg').textContent = 'Aucune saison : crée d’abord une saison (Gestion › Réglages).'; return; }
+  // Numéro (v25) : envoyé seulement s'il change, pour ne pas bloquer l'enregistrement avant l'exécution de la v25
+  const avecNumero = o => (editingId ? (pById(editingId)?.numero ?? null) : null) === numero ? o : { ...o, numero };
   if(editingId){
-    // identité (nom, sexe) dans la fiche ; évaluation (cotes, forces, faiblesses) dans la ligue ; statut dans la saison
+    // identité (nom, sexe) dans la fiche ; évaluation (cotes, forces, faiblesses) et numéro dans la ligue ; statut dans la saison
     // Joueur avec compte : la fiche de base n'est pas touchée, seulement l'évaluation dans la ligue
     if(!pById(editingId)?.userId) ({ error: err } = await sb.from('players').update({ name, sexe }).eq('id', editingId));
-    if(!err) ({ error: err } = await sb.from('league_players').update({ ratings, forces, faiblesses })
+    if(!err) ({ error: err } = await sb.from('league_players').update(avecNumero({ ratings, forces, faiblesses }))
       .eq('league_id', currentLeague.id).eq('player_id', editingId));
     if(!err && statut !== statutOf(pById(editingId))) ({ error: err } = await sb.from('saison_membres').update({ statut })
       .eq('saison_id', currentSaison.id).eq('player_id', editingId));
   } else {
     const pid = newUuid();
     ({ error: err } = await sb.from('players').insert({ id: pid, name, sexe, ratings, forces, faiblesses }));
-    if(!err) ({ error: err } = await sb.from('league_players').insert({ league_id: currentLeague.id, player_id: pid, statut, ratings, forces, faiblesses }));
+    if(!err) ({ error: err } = await sb.from('league_players').insert(avecNumero({ league_id: currentLeague.id, player_id: pid, statut, ratings, forces, faiblesses })));
     if(!err) ({ error: err } = await sb.from('saison_membres').insert({ saison_id: currentSaison.id, player_id: pid, statut }));
   }
   if(err){ $('f-msg').textContent = 'Erreur : ' + err.message; return; }
@@ -627,6 +641,7 @@ window.editPlayer = id => {
   $('f-sexe').value = p.sexe || 'Homme';
   setIdentiteVerrouillee(!!p.userId);
   $('f-statut').value = statutOf(p);
+  $('f-numero').value = p.numero ?? '';
   formSel = {forces:[...p.forces], faiblesses:[...p.faiblesses]};
   renderTraitPickers();
   setPosForm(p.ratings);
@@ -736,7 +751,7 @@ function renderPlayers(){
   const list = sortPlayers(S.players.filter(p => statutOf(p) === statutView));
   $('player-list').innerHTML = list.length ? list.map(p => `
     <div class="card ${p.sexe==='Femme'?'femme':p.sexe==='Homme'?'homme':''} ${p.ratings.Gardien!==undefined?'gardien':''} ${statutOf(p)==='Remplaçant'?'remp':''}">
-      <div style="font-size:18px;font-weight:700;margin-bottom:6px">${esc(p.name)} ${p.sexe?`<span class="pill">${p.sexe}</span>`:''} ${statutOf(p)==='Remplaçant'?'<span class="pill">Remplaçant</span>':''} ${equipeDe(p.id) ? `<span class="pill pill-equipe" title="Équipe de la saison">${esc(nomEquipe(equipeDe(p.id)))}</span>` : ''} ${p.role==='admin'?'<span class="pill role-cap">Capitaine</span>':p.role==='sous_admin'?'<span class="pill role-ass">Assistant</span>':''}</div>
+      <div style="font-size:18px;font-weight:700;margin-bottom:6px">${esc(p.name)} ${numHTML(p.numero)} ${p.sexe?`<span class="pill">${p.sexe}</span>`:''} ${statutOf(p)==='Remplaçant'?'<span class="pill">Remplaçant</span>':''} ${equipeDe(p.id) ? `<span class="pill pill-equipe" title="Équipe de la saison">${esc(nomEquipe(equipeDe(p.id)))}</span>` : ''} ${p.role==='admin'?'<span class="pill role-cap">Capitaine</span>':p.role==='sous_admin'?'<span class="pill role-ass">Assistant</span>':''}</div>
       <div>${posesOf(p).map(pos=>`<span class="pill">${pos}${p.ratings[pos] ? ` <b>${p.ratings[pos]}</b>` : ''}</span>`).join('')}</div>
       <div style="margin-top:8px">
         ${p.forces.map(f=>`<span class="tag f">＋ ${esc(traitName(f))}</span>`).join('')}
@@ -1761,14 +1776,14 @@ function renderMatch(){
         <h3>${titre}</h3>
         ${pending.scorer===null ? `
           <div class="muted">1. Qui a marqué ?</div>
-          <div>${ps.map(p=>`<span class="chip" onclick="pickScorer('${p.id}')">${esc(p.name)}</span>`).join('')}</div>
+          <div>${ps.map(p=>`<span class="chip" onclick="pickScorer('${p.id}')">${numHTML(numeroOf(p.id))}${esc(p.name)}</span>`).join('')}</div>
           <div class="actions"><button class="small btn-rouge" onclick="cancelPick()">Annuler</button></div>
         ` : `
-          <div class="muted">Buteur : <b style="color:var(--text)">${esc(nameOf(pending.scorer))}</b>
+          <div class="muted">Buteur : <b style="color:var(--text)">${numHTML(numeroOf(pending.scorer))}${esc(nameOf(pending.scorer))}</b>
             <a href="#" class="txt-link" style="margin-left:8px;color:var(--ice)" onclick="event.preventDefault();changeScorer()">Changer</a></div>
           <div class="muted" style="margin-top:8px">2. Passeurs (0 à 2)</div>
           <div>${ps.filter(p=>p.id!==pending.scorer).map(p=>`
-            <span class="chip ${pending.assists.includes(p.id)?'on':''}" onclick="toggleAssist('${p.id}')">${esc(p.name)}</span>`).join('')}</div>
+            <span class="chip ${pending.assists.includes(p.id)?'on':''}" onclick="toggleAssist('${p.id}')">${numHTML(numeroOf(p.id))}${esc(p.name)}</span>`).join('')}</div>
           <div class="actions">
             <button class="small btn-rouge" onclick="cancelPick()">Annuler</button>
             <button class="btn" onclick="confirmGoal()">${pending.editId ? 'Enregistrer le but' : 'Confirmer le but'}</button>
@@ -1946,7 +1961,8 @@ async function buildBackup(){
   const lid = currentLeague.id;
   const q = r => { if(r.error) throw new Error(r.error.message); return r.data; };
   const league = q(await sb.from('leagues').select('name,cible,calibre_min,calibre_max,description,logo').eq('id', lid).single());
-  const lps = q(await sb.from('league_players').select('player_id,statut,ratings,forces,faiblesses,players(name,sexe)').eq('league_id', lid));
+  // « * » : numéro de chandail (v25) compris s'il existe
+  const lps = q(await sb.from('league_players').select('*,players(name,sexe)').eq('league_id', lid));
   const saisons = q(await sb.from('saisons').select('id,nom,date_debut,date_fin').eq('league_id', lid));
   const saison_membres = saisons.length ? q(await sb.from('saison_membres').select('saison_id,player_id,statut').in('saison_id', saisons.map(x => x.id))) : [];
   // Équipes de la saison (v24) : lues sans bloquer l'export si la table n'existe pas encore
@@ -1960,7 +1976,8 @@ async function buildBackup(){
   // Joueurs : ceux de la ligue, plus ceux qui ont des buts ou des matchs (même retirés de la ligue)
   const players = new Map();
   lps.forEach(r => players.set(r.player_id, { id: r.player_id, name: r.players?.name, sexe: r.players?.sexe,
-    inLeague: true, statut: r.statut, ratings: r.ratings || {}, forces: r.forces || [], faiblesses: r.faiblesses || [] }));
+    inLeague: true, statut: r.statut, ratings: r.ratings || {}, forces: r.forces || [], faiblesses: r.faiblesses || [],
+    numero: r.numero ?? null }));
   const refIds = new Set();
   matches.forEach(m => {
     Object.values(m.rosters || {}).flat().forEach(id => refIds.add(id));
@@ -1996,7 +2013,9 @@ async function restoreBackup(d){
   await insertChunks('players', d.players.map(p => ({ id: p.id, name: p.name || 'Joueur', sexe: p.sexe || null,
     ratings: p.ratings || {}, forces: p.forces || [], faiblesses: p.faiblesses || [] })), { onConflict: 'id', ignoreDuplicates: true });
   await insertChunks('league_players', d.players.filter(p => p.inLeague).map(p => ({ league_id: lid, player_id: p.id,
-    statut: p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier', ratings: p.ratings || {}, forces: p.forces || [], faiblesses: p.faiblesses || [] })));
+    statut: p.statut === 'Remplaçant' ? 'Remplaçant' : 'Régulier', ratings: p.ratings || {}, forces: p.forces || [], faiblesses: p.faiblesses || [],
+    // numéro de chandail (v25) : seulement s'il est dans le fichier
+    ...(Number.isInteger(p.numero) && p.numero >= 0 && p.numero <= 99 ? { numero: p.numero } : {}) })));
   // Saisons : celles du fichier (version 3), sinon la « Première saison » créée avec la ligue, qui reçoit tout
   const { data: auto } = await sb.from('saisons').select('id').eq('league_id', lid);
   const premiere = auto && auto[0] ? auto[0].id : null;
