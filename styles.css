@@ -389,6 +389,9 @@
   .pa-vues{gap:8px;margin-bottom:12px}
   .eqs-card{margin-bottom:12px}
   .pill.pill-equipe{border-color:var(--ice);color:var(--ice)}
+  /* Numéro de chandail (v25) : à droite du nom dans Joueurs, à gauche dans la saisie des buts */
+  .num-chandail{color:var(--ice);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .chip .num-chandail,.picker b .num-chandail{margin-right:6px}
   .eqs-case{display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin:0}
   .eqs-case input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--ice)}
   .eqs-case b{display:block}
